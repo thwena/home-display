@@ -162,3 +162,92 @@ temperature and network throughput with two and six feeds, using main and
 substream combinations. Record 1080p and 4K results separately.
 
 Remaining work includes Git-backed layout editing, Deck-to-HA calls, hardware-specific diagnostics, hardware power management, and desktop FIDO2 integration.
+
+## Standalone Debian installation and module selection
+
+On a dedicated Debian 13 or Raspberry Pi OS Lite Trixie 64-bit machine,
+check out a reviewed release and run the installer:
+
+```bash
+sudo ./install.sh hdmi examples/clock-only.yaml
+# Or use displaylink or ndi as the first argument.
+```
+
+The clock-only configuration has no camera sources, GStreamer, PIN, or
+management server. A layout can place several clock widgets with independent
+`settings` for timezone, format, seconds, date, colors, font and brightness.
+The installer retains an existing `/var/lib/home-display/display.yaml`
+and the service account's state. Use `clock-and-countdown.yaml` for examples
+of local control buttons and expiration handling. For the private Homelab,
+pass the same module names and a pinned archive to the Ansible role.
+
+The config's `modules` list selects `clock`, `camera`, `streamdeck`,
+`countdown`, `announcements` and `diagnostics`. Legacy layouts infer modules
+from their widgets and stream settings. A legacy `lock_page` preserves locked
+startup. A clock-only layout can omit it. Layouts with camera widgets remain
+private even when no dedicated lock page is configured. Disabled widgets
+remain in the layout and are skipped at runtime. Restart after changing the
+physical Stream Deck selection.
+
+```bash
+home-display --config display.yaml modules status
+sudo home-display modules install camera
+home-display --config display.yaml modules enable camera
+home-display --config display.yaml modules disable camera
+home-display --config display.yaml modules packages
+```
+
+The installer and Ansible use the same package catalog. Install and enable are
+separate operations. Disabling a module retains dependencies and configuration.
+
+## Output selection
+
+`output` accepts `kind` (`hdmi`, `displaylink`, or `ndi`), `target`, `width`,
+`height`, and `fps`. For physical outputs, leave `target` empty for the
+default monitor or use the screen name reported in management. For NDI,
+`target` is the sender name. The standalone NDI service runs offscreen
+without greetd, a monitor or a desktop session. Install a compatible NDI
+runtime and GStreamer's `gst-plugin-ndi` independently, then check
+`gst-inspect-1.0 ndisink` before running the installer. The installer does
+not fetch or redistribute the NDI runtime or DisplayLink drivers. DisplayLink
+must already be recognized as a screen by the guest compositor.
+
+An administrator can select the output through the web UI. It saves a
+separate `output.json` override in the application state directory so
+layout edits do not change the selected output. An unavailable physical
+target or NDI plugin is rejected before replacing the current output.
+An offscreen-only service cannot create a physical login session. To switch a
+standalone host from that service to a physical kiosk, rerun the installer with
+`hdmi` or `displaylink`. For CLI reconfiguration within the same service
+type:
+
+```bash
+home-display --state-dir /path/to/state output ndi --target "Main display"
+```
+
+Standalone management is optional. Before rerunning the installer, create
+`/etc/home-display/management.env` with `HOME_DISPLAY_MANAGEMENT_PORT`,
+`HOME_DISPLAY_TLS_CERT` and `HOME_DISPLAY_TLS_KEY`, and provision a key
+readable by the display account. Enroll credentials with the CLI using
+`--state-dir /var/lib/home-display`. Management remains loopback-only.
+One active output is supported. Physical DisplayLink and NDI receiver
+interoperability require hardware validation.
+
+## Countdown and announcements API
+
+Authenticated `GET /v1/capabilities` lists layout IDs, supported actions,
+and widget targets. `GET /v1/status` and the status stream include output and
+module health and timer state. Countdown actions use the widget ID as
+`target`:
+
+```json
+{"action":"countdown.start","target":"main-timer","seconds":300}
+```
+
+`countdown.pause`, `countdown.resume`, `countdown.stop` and `countdown.reset`
+use the same target. Countdown time is monotonic. Use `on_expiry: hide` to
+hide the widget at zero and `return_layout` to request a follow-up layout.
+Timers and announcements are transient and clear at process restart.
+Announcement actions accept `target`, `text`, and an optional `expires`
+duration in seconds. `announcement.clear` restores the configured text.
+`blank` and `restore` keep the process running and preserve camera privacy.

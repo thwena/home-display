@@ -110,6 +110,10 @@ class Deck:
                 with self.lock:
                     self.generation += 1
 
+    def close(self):
+        self.halt.set()
+        self.thread.join(timeout=1)
+
     def drain(self, callback):
         for _ in range(32):
             try:
@@ -120,3 +124,34 @@ class Deck:
                 current = self.generation
             if current == generation:
                 callback(index, pressed, when)
+
+
+def attach(window, verify):
+    display = window.display
+    deck = Deck()
+    keypad = Keypad(verify, lambda check: (display.unlock_local(check), window.refresh()))
+    keypad.length = verify.record().get("length", 0)
+    display.on_lock(keypad.clear)
+
+    def deck_event(index, pressed, when):
+        if display.locked:
+            if keypad.length:
+                keypad.key(index, pressed, when)
+        elif pressed and index < len(window.actions) and index < 6:
+            window.actions[index][1]()
+
+    def deck_tick():
+        keypad.refresh()
+        if display.locked:
+            if keypad.length:
+                labels = tuple(str(index) if index != 6 else f"6  [{len(keypad.value)}]"
+                               for index in range(1, 7))
+            else:
+                labels = ("PIN setup",)
+        else:
+            labels = tuple(title for title, _ in window.actions[:6])
+        deck.set_labels(labels)
+        deck.drain(deck_event)
+
+    window.canvas.timer.timeout.connect(deck_tick)
+    return deck

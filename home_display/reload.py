@@ -4,12 +4,13 @@ from .widgets import builtins
 
 
 class ConfigReload:
-    def __init__(self, path, display, video, canvas, refresh):
+    def __init__(self, path, display, video, canvas, refresh, credentials=None):
         self.path = path
         self.display = display
         self.video = video
         self.canvas = canvas
         self.refresh = refresh
+        self.credentials = credentials
         self.previous = path.read_bytes()
         self.invalid = False
 
@@ -24,7 +25,10 @@ class ConfigReload:
             self.invalid = True
             return
         self.invalid = False
+        self.display.privacy = config.display.privacy
         self.display.lock()
+        self.display.enabled = config.display.enabled
+        self.display.module_failures.clear()
         self.display.pages = config.display.pages
         self.display.default = config.display.default
         self.display.lock_page = config.display.lock_page
@@ -32,8 +36,8 @@ class ConfigReload:
             key: request for key, request in self.display.requests.items()
             if request.page in self.display.pages and request.page != self.display.lock_page
         }
-        self.video.sources = config.sources
-        self.video.release_delay = config.release_delay
+        self.video.configure(config, self.credentials)
+        self.display.module_failures.update(config.display.module_failures)
         self.canvas.registry = builtins(config.disabled)
         self.canvas.gap = config.gap
         self.refresh(config.controls)

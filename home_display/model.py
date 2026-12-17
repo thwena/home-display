@@ -2,6 +2,8 @@
 from dataclasses import dataclass, field
 from time import monotonic
 
+from .modules.content import Content
+
 PRIORITY = {"event": 0, "manual": 1, "pinned": 2, "emergency": 3}
 
 
@@ -15,6 +17,7 @@ class Tile:
     quality: str = "auto"
     fit: str = "contain"
     layer: int = 0
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,13 @@ class Display:
     locked: bool = field(default=True, init=False)
     sleeping: bool = False
     diagnostics: bool = False
+    privacy: bool = True
+    enabled: frozenset = field(default_factory=frozenset)
+    module_failures: dict = field(default_factory=dict)
+    content: object = field(default_factory=lambda: Content())
+
+    def __post_init__(self):
+        self.locked = self.privacy
     requests: dict[str, Request] = field(default_factory=dict, init=False)
     _order: int = field(default=0, init=False)
     _save_pin: object = field(default=None, init=False)
@@ -45,7 +55,7 @@ class Display:
         self._lock_callbacks.append(callback)
 
     def lock(self):
-        self.locked = True
+        self.locked = self.privacy
         for callback in self._lock_callbacks:
             callback()
 
@@ -102,7 +112,7 @@ class Display:
                    key=lambda req: (PRIORITY[req.mode], req.priority, req.order), default=None)
 
     def page(self):
-        if self.locked or self.sleeping:
+        if self.locked and self.lock_page is not None:
             return self.lock_page
         active = self.active()
         return active.page if active else self.default
@@ -118,6 +128,7 @@ class Display:
     def status(self):
         active = None if self.locked or self.sleeping else self.active()
         return {
+            "display_id": "default",
             "layout": self.page(),
             "mode": "sleeping" if self.sleeping else "locked" if self.locked
                     else active.mode if active else "auto",

@@ -1,6 +1,6 @@
 """Built-in modules and their privacy metadata."""
 from dataclasses import dataclass
-from datetime import datetime
+from .modules.clock import formatted
 from typing import Callable
 
 
@@ -26,15 +26,22 @@ class Registry:
         return widget is not None and name not in self.disabled and (not locked or widget.public)
 
 
+def render_camera(canvas, rect, tile):
+    from .modules.camera import render
+    render(canvas, rect, tile)
+
+
 def builtins(disabled=()):
     registry = Registry(disabled)
     registry.register("clock", Widget(
-        lambda canvas, rect, tile: canvas.clock(rect, datetime.now().astimezone()), public=True
+        lambda canvas, rect, tile: canvas.clock(rect, formatted(tile.settings), tile.settings), public=True
     ))
     registry.register("camera", Widget(
-        lambda canvas, rect, tile: canvas.camera(rect, tile), uses_video=True
+        render_camera, uses_video=True
     ))
     registry.register("diagnostics", Widget(
         lambda canvas, rect, tile: canvas.diagnostics(rect)
     ))
+    registry.register("countdown", Widget(lambda canvas, rect, tile: canvas.countdown(rect, tile), public=True))
+    registry.register("text", Widget(lambda canvas, rect, tile: canvas.announcement(rect, tile), public=True))
     return registry

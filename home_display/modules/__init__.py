@@ -1,0 +1,44 @@
+"""First-party widget and service definitions."""
+from dataclasses import dataclass
+from importlib.util import find_spec
+
+
+@dataclass(frozen=True)
+class Module:
+    widget: str | None = None
+    python: tuple = ()
+    packages: tuple = ()
+    actions: tuple = ()
+
+    def missing(self):
+        return tuple(name for name in self.python if find_spec(name) is None)
+
+
+MODULES = {
+    "clock": Module("clock", packages=("tzdata",)),
+    "camera": Module("camera", ("gi",), (
+        "python3-gi", "gir1.2-gstreamer-1.0", "gir1.2-gst-plugins-base-1.0",
+        "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-libav",
+    )),
+    "streamdeck": Module(None, ("StreamDeck", "PIL"), ("libhidapi-libusb0", "python3-pil", "python3-elgato-streamdeck")),
+    "diagnostics": Module("diagnostics"),
+    "countdown": Module("countdown", actions=(
+        "countdown.start", "countdown.pause", "countdown.resume", "countdown.stop", "countdown.reset",
+    )),
+    "announcements": Module("text", actions=("announcement.show", "announcement.clear")),
+}
+
+
+def status(enabled, failures=None):
+    failures = failures or {}
+    return {
+        name: {
+            "available": True, "installed": not module.missing(), "enabled": name in enabled,
+            "missing_dependencies": list(module.missing()), "os_packages": list(module.packages),
+            "state": ("disabled" if name not in enabled else
+                      "missing_dependencies" if module.missing() else
+                      "failed" if name in failures else "running"),
+            "error": failures.get(name),
+        }
+        for name, module in MODULES.items()
+    }

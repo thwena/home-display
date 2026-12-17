@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd /opt/home-display/current
+if [ -f /etc/home-display/management.env ]; then
+    # This file is installed by the host administrator.
+    . /etc/home-display/management.env
+fi
+set -- --config /var/lib/home-display/display.yaml --state-dir /var/lib/home-display --fullscreen
+if [ -f /etc/home-display/rtsp.json ]; then
+    set -- "$@" --credentials /etc/home-display/rtsp.json
+fi
+if [ -n "${HOME_DISPLAY_MANAGEMENT_PORT:-}" ]; then
+    set -- "$@" --management-port "$HOME_DISPLAY_MANAGEMENT_PORT" \
+        --tls-cert "$HOME_DISPLAY_TLS_CERT" --tls-key "$HOME_DISPLAY_TLS_KEY"
+fi
+exec /usr/bin/python3 -m home_display.cli "$@"

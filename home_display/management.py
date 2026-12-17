@@ -1,5 +1,7 @@
 """Loopback management server whose commands run on the compositor thread."""
 import asyncio
+from dataclasses import asdict
+import json
 from concurrent.futures import Future
 from hashlib import sha256
 from queue import Empty, Full, Queue
@@ -11,9 +13,15 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSoc
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from .capabilities import apply_content, capabilities
+from .config import atomic_write
+from .modules import status as module_status
+from .outputs import Output
+
 
 class Bridge:
     def __init__(self):
+        self.output = None
         self.queue = Queue(32)
 
     async def call(self, command):
@@ -54,11 +62,16 @@ class Action(BaseModel):
     mode: str = "manual"
     duration: int = Field(default=30, ge=1, le=86400)
     priority: int = Field(default=0, ge=0, le=100)
+    target: str = Field(default="", max_length=120)
+    seconds: float | None = None
+    text: str | None = Field(default=None, max_length=4096)
+    expires: float | None = None
 
 
-def create_app(display, video, bridge, store, secure=True, config_path=None, oidc=None):
+def create_app(display, video, bridge, store, secure=True, config_path=None, oidc=None, output_path=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     next_login = 0.0
+    started = monotonic()
 
     def authorize(request, write=False):
         bearer = request.headers.get("authorization", "")
@@ -76,6 +89,14 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
 
     def status():
         state = display.status()
+        state["capabilities"] = capabilities(display)
+        state["uptime_seconds"] = int(monotonic() - started)
+        state["modules"] = module_status(display.enabled, display.module_failures)
+        state["output"] = bridge.output.status() if bridge.output else None
+        state["countdowns"] = {name: {"remaining": timer.remaining(display.content.clock()),
+                                      "paused": timer.paused is not None, "expired": timer.expired}
+                               for name, timer in display.content.timers.items()}
+
         if not state["locked"] and not state["sleeping"]:
             state["streams"] = {("/".join(key) if isinstance(key, tuple) else key): {
                 "state": "offline" if feed.offline is not None else "live" if feed.last else "connecting",
@@ -175,13 +196,22 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         actor, scope, _, _ = authorize(request, write=True)
         if scope == "browser-viewer":
             raise HTTPException(403, "Viewer role cannot control the display")
-        if body.action not in {"lock", "select", "pin", "auto", "diagnostics"}:
+        if body.action == "unlock":
             raise HTTPException(403, "Action denied")
         if body.mode == "emergency" and scope not in {"emergency", "browser", "browser-admin"}:
             raise HTTPException(403, "Emergency requests require a separate scope")
 
         def apply():
-            if body.action == "lock":
+            if body.action not in capabilities(display)["actions"]:
+                raise HTTPException(403, "Action unavailable")
+            if "." in body.action:
+                apply_content(display, body.action, body.target, body.seconds, body.text, body.expires)
+            elif body.action == "blank":
+                display.sleeping = True
+                display.lock()
+            elif body.action == "restore":
+                display.wake()
+            elif body.action == "lock":
                 display.lock()
             elif body.action == "auto":
                 display.resume()
@@ -201,6 +231,46 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
 
         result = await bridge.call(apply)
         store.audit(actor, body.action)
+        return result
+
+    @app.get("/v1/capabilities")
+    async def discover(request: Request):
+        authorize(request)
+        return await bridge.call(lambda: capabilities(display))
+
+    @app.post("/v1/output")
+    async def select_output(body: dict, request: Request):
+        actor, scope, _, _ = authorize(request, write=True)
+        if scope not in {"browser", "browser-admin"} or output_path is None:
+            raise HTTPException(403, "Output configuration requires the browser administrator")
+        try:
+            choice = Output(**body)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Invalid output configuration") from None
+
+        def apply():
+            controller = bridge.output
+            if controller is None:
+                raise HTTPException(503, "Output unavailable")
+            previous = controller.current
+            if display.privacy:
+                display.lock()
+            try:
+                controller.apply(choice)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from None
+            try:
+                atomic_write(output_path, json.dumps(asdict(choice)).encode())
+            except OSError:
+                if previous:
+                    controller.apply(previous)
+                else:
+                    controller.close()
+                raise HTTPException(503, "Could not save output configuration") from None
+            return controller.status()
+
+        result = await bridge.call(apply)
+        store.audit(actor, "output-configure")
         return result
 
     @app.get("/editor", response_class=HTMLResponse)
@@ -329,25 +399,50 @@ PAGE = """<!doctype html>
 <button data-action="auto">Auto</button><button data-action="lock">Lock</button>
 <button data-action="diagnostics">Diagnostics</button>
 <button id="logout">Sign out</button></section>
+<form id="output" hidden>
+<h2>Display output</h2>
+<label>Output <select name="kind"><option value="hdmi">HDMI</option>
+<option value="displaylink">DisplayLink</option><option value="ndi">NDI</option></select></label>
+<label>Screen or NDI sender name <input name="target" list="screens" maxlength="120"></label>
+<datalist id="screens"></datalist>
+<label>Width <input name="width" type="number" min="320" max="3840" value="1280"></label>
+<label>Height <input name="height" type="number" min="200" max="2160" value="720"></label>
+<label>FPS <input name="fps" type="number" min="1" max="30" value="15"></label>
+<button>Apply output</button></form>
 <pre id="status" aria-live="polite"></pre>
 <script>
 const form = document.querySelector("#login"), controls = document.querySelector("#controls");
 const status = document.querySelector("#status"), layout = document.querySelector("#layout");
-let csrf;
+let csrf, outputReady = false;
+const outputForm = document.querySelector("#output");
 async function call(path, body) {
   const res = await fetch("/v1/" + path, body === undefined ? {} : {
     method: "POST", headers: {"Content-Type":"application/json", "X-CSRF-Token":csrf || ""},
     body: JSON.stringify(body)
   });
-  if (!res.ok) throw Error("Request returned " + res.status);
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw Error(typeof error.detail === "string" ? error.detail : "Request returned " + res.status);
+  }
   return await res.json();
 }
 async function refresh() {
-  try { status.textContent = JSON.stringify(await call("status"), null, 2); }
+  try {
+    const data = await call("status");
+    status.textContent = JSON.stringify(data, null, 2);
+    if (data.output) {
+      document.querySelector("#screens").replaceChildren(...data.output.screens.map(name => new Option(name)));
+      if (!outputReady && data.output.active) {
+        for (const [key, value] of Object.entries(data.output.active)) outputForm.elements[key].value = value;
+        outputReady = true;
+      }
+    }
+  }
   catch (error) { status.textContent = error.message; }
 }
 function signedIn(session) {
   csrf = session.csrf; form.hidden = true; controls.hidden = false;
+  outputForm.hidden = Boolean(session.role && session.role !== "admin");
   if (document.querySelector("#sso")) document.querySelector("#sso").hidden = true;
   if (session.role && session.role !== "admin") controls.querySelector("a").hidden = true;
   if (session.role === "viewer") {
@@ -364,6 +459,13 @@ controls.onclick = async event => {
   const action = event.target.dataset.action;
   if (!action) return;
   try { status.textContent = JSON.stringify(await call("actions", {action, layout:layout.value}), null, 2); }
+  catch (error) { status.textContent = error.message; }
+};
+outputForm.onsubmit = async event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(outputForm));
+  for (const key of ["width", "height", "fps"]) data[key] = Number(data[key]);
+  try { await call("output", data); await refresh(); }
   catch (error) { status.textContent = error.message; }
 };
 document.querySelector("#logout").onclick = async () => { await call("logout", {}); location.reload(); };

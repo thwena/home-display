@@ -6,6 +6,10 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from .model import Display, Tile
+from .modules import MODULES
+from .modules.clock import validate as validate_appearance
+from .modules.content import duration
+from .outputs import Output
 from .widgets import builtins
 
 
@@ -17,6 +21,7 @@ class Config:
     gap: float
     release_delay: float
     controls: dict
+    output: Output
 
 
 def parse(document):
@@ -37,7 +42,7 @@ def parse(document):
                     raise ValueError("Expected a credential-free RTSP or RTSPS URL")
         disabled = tuple(raw.get("disabled_modules", []))
         registry = builtins(disabled)
-        if set(disabled) - registry.modules.keys() or "clock" in disabled:
+        if set(disabled) - MODULES.keys():
             raise ValueError("Invalid disabled module")
         pages = {}
         for name, definitions in raw["pages"].items():
@@ -55,15 +60,48 @@ def parse(document):
                         or type(tile.layer) is not int or not isinstance(tile.label, str)
                         or (tile.kind == "camera" and tile.source not in sources)):
                     raise ValueError("Invalid widget")
+                if not isinstance(tile.settings, dict):
+                    raise ValueError("Invalid widget settings")
+                validate_appearance(tile.settings)
+                if tile.kind == "countdown":
+                    if "duration" in tile.settings:
+                        duration(tile.settings["duration"])
+                    for warning in tile.settings.get("warnings", ()):
+                        duration(warning["seconds"])
+                        validate_appearance({"foreground": warning["color"]})
+                    if tile.settings.get("on_expiry", "zero") not in {"zero", "hide"}:
+                        raise ValueError("Invalid expiry behavior")
                 tiles.append(tile)
             if len({tile.id for tile in tiles}) != len(tiles):
                 raise ValueError("Duplicate widget ID within page")
             pages[name] = tuple(tiles)
-        default, lock_page = raw["default"], raw["lock_page"]
-        if default == lock_page or default not in pages or lock_page not in pages:
-            raise ValueError("Expected separate default and lock pages")
-        if not pages[lock_page] or not all(registry.allows(tile.kind, True) for tile in pages[lock_page]):
+        default, lock_page = raw["default"], raw.get("lock_page")
+        if default == lock_page or default not in pages or lock_page is not None and lock_page not in pages:
+            raise ValueError("Invalid default or lock page")
+        if lock_page is not None and (
+            not pages[lock_page] or not all(registry.modules[tile.kind].public for tile in pages[lock_page])
+        ):
             raise ValueError("Lock page accepts only public widgets")
+        for tiles in pages.values():
+            for tile in tiles:
+                target = tile.settings.get("return_layout")
+                if target is not None and (target == lock_page or target not in pages):
+                    raise ValueError("Unknown return layout")
+        used = {tile.kind for tiles in pages.values() for tile in tiles}
+        desired = raw.get("modules")
+        if desired is None:
+            desired = [name for name, module in MODULES.items() if module.widget in used or
+                       name == "camera" and sources or name == "diagnostics"]
+        if not isinstance(desired, list) or set(desired) - MODULES.keys():
+            raise ValueError("Invalid enabled modules")
+        enabled = frozenset(desired) - set(disabled)
+        privacy = lock_page is not None or any(
+            not registry.modules[tile.kind].public and tile.kind != "diagnostics"
+            for tiles in pages.values() for tile in tiles
+        )
+        disabled = tuple(name for name, module in MODULES.items()
+                         if name not in enabled and module.widget)
+        disabled = tuple(MODULES[name].widget for name in disabled)
         gap, delay = float(raw.get("gap", 8)), float(raw.get("release_delay", 3))
         if not 0 <= gap <= 80 or not 0 <= delay <= 60:
             raise ValueError("Invalid display gap or stream release delay")
@@ -74,13 +112,21 @@ def parse(document):
             for button in buttons:
                 action = button["action"]
                 if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
-                        or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen"}
+                        or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
+                                       "restore", *MODULES["countdown"].actions, *MODULES["announcements"].actions}
                         or action == "select" and (button.get("target") not in pages or button["target"] == lock_page)
-                        or action == "page" and button.get("target") not in controls):
+                        or action == "page" and button.get("target") not in controls
+                        or "." in action and not any(
+                            tile.id == button.get("target")
+                            and tile.kind == ("countdown" if action.startswith("countdown.") else "text")
+                            for tiles in pages.values() for tile in tiles
+                        )):
                     raise ValueError("Invalid button")
         if controls and "main" not in controls:
             raise ValueError("Control pages require a main page")
-        return Config(Display(pages, default, lock_page), sources, disabled, gap, delay, controls)
+        output = Output(**raw.get("output", {}))
+        return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled),
+                      sources, disabled, gap, delay, controls, output)
     except (AttributeError, KeyError, TypeError, ValueError, yaml.YAMLError):
         raise ValueError("Invalid Home Display configuration") from None
 

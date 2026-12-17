@@ -1,5 +1,4 @@
 """Video-only GStreamer decode, isolated from the Qt event loop."""
-from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, Full, Queue
 import json
@@ -7,15 +6,7 @@ import stat
 from threading import Event, Thread
 from time import monotonic
 
-from .video import Feed
-
-
-@dataclass(frozen=True)
-class Pixels:
-    data: bytes
-    width: int
-    height: int
-    stride: int
+from .video import Feed, Pixels
 
 
 def load_credentials(path):

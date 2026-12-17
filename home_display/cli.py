@@ -1,10 +1,15 @@
 """Command-line entry point and console-only credential enrollment."""
 import argparse
+import json
 from getpass import getpass
 import os
+import sys
+import subprocess
 from pathlib import Path
 
 from .config import atomic_write, load, save
+from .modules import MODULES, status
+from .outputs import Output, prepare_environment
 
 
 def resolution(value):
@@ -51,6 +56,17 @@ def main(argv=None):
     issue.add_argument("--scope", choices=["read", "control", "emergency"], default="read")
     issue.add_argument("--days", type=int, choices=range(1, 366), default=30, metavar="1–365")
     actions.add_parser("revoke-token")
+    modules = actions.add_parser("modules")
+    modules.add_argument("operation", choices=["list", "status", "packages", "install", "enable", "disable"])
+    modules.add_argument("name", nargs="?", choices=sorted(MODULES))
+    modules.add_argument("--selected", nargs="*", choices=sorted(MODULES))
+    modules.add_argument("--layout-stdin", action="store_true")
+    outputs = actions.add_parser("output")
+    outputs.add_argument("kind", choices=["hdmi", "displaylink", "ndi"])
+    outputs.add_argument("--target", default="")
+    outputs.add_argument("--size", type=resolution, default=(1280, 720))
+    outputs.add_argument("--fps", type=int, default=15)
+    outputs.add_argument("--preserve-settings", action="store_true")
     opts = parser.parse_args(argv)
     try:
         return execute(opts)
@@ -73,6 +89,50 @@ def execute(opts):
         save(opts.file, opts.file.with_suffix(opts.file.suffix + ".bak").read_text())
         return 0
 
+    if opts.command == "modules":
+        import yaml
+        from .config import parse
+        cfg = parse(sys.stdin.read()) if opts.layout_stdin else load(opts.config) if opts.config else None
+        enabled = cfg.display.enabled if cfg else frozenset(opts.selected or ())
+        if opts.operation == "install":
+            if not opts.name or os.geteuid() != 0:
+                raise ValueError("Specify a module and run installation as root")
+            packages = MODULES[opts.name].packages
+            if packages:
+                return subprocess.run(["apt-get", "install", "--no-install-recommends", *packages],
+                                      check=False).returncode
+            return 0
+        if opts.operation == "packages":
+            print("\n".join(sorted({pkg for name in enabled for pkg in MODULES[name].packages})))
+            return 0
+        if opts.operation in {"enable", "disable"}:
+            if not cfg or not opts.name:
+                raise ValueError("Specify --config and a module name")
+            document = yaml.safe_load(opts.config.read_text())
+            enabled = set(enabled)
+            if opts.operation == "enable":
+                enabled.add(opts.name)
+            else:
+                enabled.discard(opts.name)
+            document["modules"] = sorted(enabled)
+            document["disabled_modules"] = [item for item in document.get("disabled_modules", []) if item != opts.name]
+            save(opts.config, yaml.safe_dump(document, sort_keys=False))
+            return 0
+        print(json.dumps(status(enabled), indent=2))
+        return 0
+    if opts.command == "output":
+        from dataclasses import asdict
+        from .auth import private_directory
+        path = private_directory(opts.state_dir) / "output.json"
+        output = Output(opts.kind, opts.target, *opts.size, opts.fps)
+        if opts.preserve_settings:
+            saved = Output(**json.loads(path.read_text())) if path.exists() else None
+            configured = load(opts.config).output if opts.config else None
+            output = next((candidate for candidate in (saved, configured)
+                           if candidate and candidate.kind == opts.kind), output)
+        atomic_write(path, json.dumps(asdict(output)).encode())
+        return 0
+
     from .auth import PinVerifier, Store, enroll_pin
     if opts.command in {"enroll-pin", "enroll-admin"}:
         secret = getpass("New credential: ")
@@ -92,23 +152,31 @@ def execute(opts):
         return 0
 
     from .widgets import builtins
-    from .renderer import run
 
     server = bridge = verify = None
     gap = 8
     controls = {}
+    output = None
     if opts.demo:
         from .sim import demo_display
         display, video = demo_display(opts.cameras)
         registry = builtins()
     else:
-        from .gstreamer import Video, load_credentials
+        from .video import VideoSlot
         if opts.config is None:
             raise ValueError("Specify --config or --demo")
         cfg = load(opts.config)
         controls = cfg.controls
         registry, display, gap = builtins(cfg.disabled), cfg.display, cfg.gap
-        video = Video(cfg.sources, load_credentials(opts.credentials), cfg.release_delay)
+        video = VideoSlot()
+        video.configure(cfg, opts.credentials)
+        output_path = opts.state_dir / "output.json"
+        output = Output(**json.loads(output_path.read_text())) if output_path.exists() else cfg.output
+        prepare_environment(output)
+        opts.usb_deck = opts.usb_deck or "streamdeck" in display.enabled
+        if opts.usb_deck and MODULES["streamdeck"].missing():
+            display.module_failures["streamdeck"] = "Install StreamDeck and Pillow"
+            opts.usb_deck = False
         verify = PinVerifier(opts.state_dir)
         pin_path = opts.state_dir / "pinned-layout"
 
@@ -134,10 +202,11 @@ def execute(opts):
                 from .oidc import OIDC
                 oidc = OIDC(opts.oidc)
             app = create_app(display, video, bridge, Store(opts.state_dir),
-                             config_path=opts.config, oidc=oidc)
+                             config_path=opts.config, oidc=oidc, output_path=output_path)
             server = start(app, opts.management_port, opts.tls_cert, opts.tls_key)
+    from .renderer import run
     try:
-        return run(display, registry, video, opts, gap, verify, bridge, controls)
+        return run(display, registry, video, opts, gap, verify, bridge, controls, output)
     finally:
         if server:
             server.should_exit = True
