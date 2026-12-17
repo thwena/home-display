@@ -1,0 +1,43 @@
+"""Offline clock formatting and shared text appearance validation."""
+from datetime import datetime
+from math import isfinite
+import re
+from zoneinfo import ZoneInfo
+
+
+def validate(settings):
+    for key in ("foreground", "background"):
+        if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", settings[key]):
+            raise ValueError("Colors must use six hexadecimal digits")
+    for key, minimum, maximum in (("brightness", 0, 1), ("size", 10, 2000)):
+        if key in settings:
+            value = settings[key]
+            if type(value) not in (int, float) or not isfinite(value) or not minimum <= value <= maximum:
+                raise ValueError("Invalid text appearance")
+    if settings.get("alignment", "center") not in {"left", "center", "right"}:
+        raise ValueError("Invalid alignment")
+    for key in ("font", "text"):
+        if key in settings and (not isinstance(settings[key], str) or len(settings[key]) > 4096):
+            raise ValueError("Invalid text setting")
+    for key in ("seconds", "date"):
+        if key in settings and type(settings[key]) is not bool:
+            raise ValueError("Expected a boolean")
+    if settings.get("format", 24) not in (12, 24):
+        raise ValueError("Clock format must be 12 or 24")
+    if "timezone" in settings:
+        try:
+            ZoneInfo(settings["timezone"])
+        except (KeyError, TypeError) as exc:
+            raise ValueError("Unknown timezone") from exc
+
+
+def formatted(settings, now=None):
+    zone = ZoneInfo(settings["timezone"]) if "timezone" in settings else None
+    now = datetime.now(zone).astimezone(zone) if now is None else now.astimezone(zone)
+    twelve = settings.get("format") == 12
+    pattern = "%I:%M" if twelve else "%H:%M"
+    pattern += ":%S" if settings.get("seconds") else ""
+    pattern += " %p" if twelve else ""
+    text = now.strftime(pattern)
+    return (text.lstrip("0") if twelve else text,
+            now.strftime("%A, %B %d") if settings.get("date", True) else "")

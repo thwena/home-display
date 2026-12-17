@@ -1,0 +1,307 @@
+"""One native Qt surface composites every visible widget."""
+from time import monotonic
+
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtWidgets import (
+    QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
+)
+
+from .outputs import Output, OutputController
+from .metrics import Metrics
+from .capabilities import apply_content
+
+BACKGROUND = "#10141c"
+PANEL = "#1b2331"
+TEXT = "#f2f5f8"
+ACCENT = "#a5e7dc"
+CENTER = Qt.AlignmentFlag.AlignCenter
+
+
+class Canvas(QWidget):
+    def __init__(self, display, registry, video, gap):
+        super().__init__()
+        self.display = display
+        self.registry = registry
+        self.video = video
+        self.gap = gap
+        self.metrics = Metrics()
+        self.painter = None
+        self.now = monotonic()
+        display.on_lock(video.clear)
+        display.on_lock(self.repaint)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(50)
+
+    def tick(self):
+        self.now = monotonic()
+        def restore(target, page):
+            if page in self.display.pages and page != self.display.lock_page:
+                self.display.requests.pop(f"countdown/{target}", None)
+                self.display.select(f"countdown/{target}", page)
+        self.display.content.tick(restore)
+        visible = self.display.visible(self.registry)
+        wanted = {self.video.key(tile) for tile in visible
+                  if self.registry.modules[tile.kind].uses_video}
+        if not self.display.locked and not self.display.sleeping:
+            self.video.tick(wanted, self.now)
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        self.painter = painter
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.fillRect(self.rect(), QColor("#000000" if self.display.sleeping else BACKGROUND))
+        try:
+            for tile in self.display.visible(self.registry):
+                x, y, width, height = tile.rect
+                gap_x = min(self.gap, width * self.width() / 4)
+                gap_y = min(self.gap, height * self.height() / 4)
+                rect = QRectF(x * self.width() + gap_x, y * self.height() + gap_y,
+                              width * self.width() - 2 * gap_x, height * self.height() - 2 * gap_y)
+                painter.save()
+                try:
+                    painter.setClipRect(rect)
+                    self.registry.modules[tile.kind].render(self, rect, tile)
+                except Exception:
+                    self.display.module_failures[tile.kind] = "Widget rendering failed"
+                    painter.fillRect(rect, QColor(PANEL))
+                    self.text(rect, "Widget unavailable", 20)
+                finally:
+                    painter.restore()
+            if self.display.status()["diagnostics"] and self.registry.allows("diagnostics", False):
+                self.diagnostics(QRectF(16, 16, min(770, self.width() - 32), 115))
+        finally:
+            self.painter = None
+            painter.end()
+
+    def text(self, rect, value, size, color=TEXT, alignment=CENTER, family=None):
+        self.painter.setPen(QColor(color))
+        font = QFont(family) if family else QFont()
+        font.setPixelSize(max(10, round(size)))
+        self.painter.setFont(font)
+        self.painter.drawText(rect, alignment, value)
+
+    def color(self, value, settings):
+        color = QColor(value)
+        brightness = settings.get("brightness", 1)
+        return QColor.fromRgbF(color.redF() * brightness, color.greenF() * brightness,
+                               color.blueF() * brightness)
+
+    def styled_text(self, rect, value, settings, *, size=None):
+        if "background" in settings:
+            self.painter.fillRect(rect, self.color(settings["background"], settings))
+        alignment = {"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight,
+                     "center": Qt.AlignmentFlag.AlignHCenter}[settings.get("alignment", "center")]
+        limit = min(rect.height() * .7, rect.width() * 1.5 / max(2, len(value)))
+        size = size if size is not None else settings.get("size", limit)
+        self.text(rect, value, min(size, limit), self.color(settings.get("foreground", TEXT), settings),
+                  alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"))
+
+    def clock(self, rect, parts, settings):
+        value, date = parts
+        if "background" in settings:
+            self.painter.fillRect(rect, self.color(settings["background"], settings))
+        text_settings = {key: item for key, item in settings.items() if key != "background"}
+        if date:
+            body = QRectF(rect.x(), rect.y(), rect.width(), rect.height() * .8)
+            caption = QRectF(rect.x(), body.bottom(), rect.width(), rect.height() * .2)
+            self.styled_text(body, value, text_settings)
+            self.styled_text(caption, date, text_settings, size=rect.height() * .08)
+        else:
+            self.styled_text(rect, value, text_settings)
+
+    def countdown(self, rect, tile):
+        timer = self.display.content.timers.get(tile.id)
+        settings = dict(tile.settings)
+        seconds = timer.remaining(self.now) if timer else settings.get("duration", 0)
+        if timer and timer.expired and timer.hide_on_expiry:
+            return
+        if timer:
+            for warning in sorted(settings.get("warnings", ()), key=lambda item: item["seconds"]):
+                if seconds <= warning["seconds"]:
+                    settings["foreground"] = warning["color"]
+                    break
+        value = timer.text(self.now) if timer else f"{int(seconds // 60):02}:{int(seconds % 60):02}"
+        self.styled_text(rect, value, settings)
+
+    def announcement(self, rect, tile):
+        value = self.display.content.text(tile.id, tile.settings.get("text", ""))
+        self.styled_text(rect, value, tile.settings)
+
+    def diagnostics(self, rect):
+        self.painter.fillRect(rect, QColor(8, 12, 18, 230))
+        workers = getattr(self.video, "workers", {})
+        decoders = ", ".join(sorted({w.decoder for w in workers.values() if w.decoder}))
+        online = sum(feed.last is not None and feed.offline is None for feed in self.video.feeds.values())
+        reconnects = sum(w.reconnects for w in workers.values())
+        metrics = self.metrics.sample()
+        values = []
+        for name, suffix in (("cpu", "%"), ("ram", "%"), ("temperature", "°C"), ("storage", "%")):
+            value = metrics[name]
+            values.append(f"{name.capitalize()} {value}{suffix}" if value is not None else
+                          f"{name.capitalize()} unavailable")
+        drops = sum(worker.dropped for worker in workers.values())
+        fps = sum(worker.fps for key, worker in workers.items() if self.video.feeds[key].offline is None)
+        network = metrics["network"]
+        network_text = f"{network / 1048576:.0f} MiB" if network is not None else "unavailable"
+        self.text(rect, f"Video  {online} live  ·  {fps:.1f} decoded FPS  ·  {drops} queue drops  ·  {reconnects} reconnects\n"
+                  f"Decoder  {decoders or 'Unavailable'}  ·  Network total  {network_text}\n"
+                  + "  ·  ".join(values), 16, ACCENT)
+
+
+class Window(QWidget):
+    def __init__(self, display, registry, video, gap, demo=False, deck=False, verify=None, controls=None):
+        super().__init__()
+        self.setWindowTitle("Home Display")
+        self.setStyleSheet(
+            "QWidget { background: #10141c; color: #f2f5f8; }"
+            "QPushButton { padding: 10px; background: #283344; border-radius: 5px; }"
+            "QPushButton:focus { border: 2px solid #a5e7dc; }"
+        )
+        self.display, self.video = display, video
+        self.demo, self.deck, self.verify = demo, deck, verify
+        self.more = False
+        self.control_page = "main"
+        self.control_pages = controls or {}
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.canvas = Canvas(display, registry, video, gap)
+        layout.addWidget(self.canvas, 1)
+        self.controls_widget = QWidget()
+        self.controls = QHBoxLayout(self.controls_widget)
+        self.controls.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.controls_widget)
+        if not demo and not display.privacy and not controls:
+            self.controls_widget.hide()
+        display.on_lock(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        while self.controls.count():
+            button = self.controls.takeAt(0).widget()
+            if button:
+                button.hide()
+                button.deleteLater()
+        if self.display.locked:
+            actions = [("Unlock demo" if self.demo else "Unlock", self.unlock)]
+        elif self.control_pages:
+            actions = [(spec["label"], lambda spec=spec: self.control(spec))
+                       for spec in self.control_pages[self.control_page]]
+        elif self.more:
+            actions = [("Diagnostics", self.toggle_diagnostics), ("Lock", self.lock),
+                       ("Fullscreen", self.toggle_fullscreen)]
+            if self.demo:
+                actions.extend((f"Cycle Camera {i + 1} failure", lambda source=source: self.video.cycle(source))
+                               for i, source in enumerate(tuple(self.video.feeds)[:2]))
+            actions.append(("Back", self.toggle_more))
+        else:
+            names = [name for name in self.display.pages if name != self.display.lock_page]
+            actions = [(("Overview" if name == "overview" else name.replace("cam", "Camera ") if self.demo else name),
+                        lambda page=name: self.select(page)) for name in names[:3 if self.deck else 6]]
+            actions += [("Auto", self.display.resume), ("Pin Layout", self.pin), ("More", self.toggle_more)]
+        self.actions = actions
+        for title, action in actions:
+            button = QPushButton(title)
+            button.clicked.connect(action)
+            self.controls.addWidget(button)
+
+    def control(self, spec):
+        action = spec["action"]
+        if action == "select":
+            self.select(spec["target"])
+        elif action == "page":
+            self.control_page = spec["target"]
+            self.refresh()
+        elif action == "blank":
+            self.display.sleeping = True
+            self.display.lock()
+        elif "." in action:
+            try:
+                apply_content(self.display, action, spec["target"], spec.get("seconds"),
+                              spec.get("text"), spec.get("expires"))
+            except ValueError:
+                self.setWindowTitle("Home Display — Action unavailable")
+        else:
+            actions = {"auto": self.display.resume, "pin": self.pin, "lock": self.lock,
+                       "diagnostics": self.toggle_diagnostics, "fullscreen": self.toggle_fullscreen,
+                       "restore": self.display.wake}
+            actions[action]()
+
+    def set_controls(self, controls):
+        self.control_pages = controls
+        self.control_page = "main"
+        self.refresh()
+
+    def unlock(self):
+        if self.demo:
+            self.display.unlock_local(lambda: True)
+        elif self.verify:
+            pin, accepted = QInputDialog.getText(self, "Unlock display", "Local PIN", QLineEdit.EchoMode.Password)
+            if accepted and not self.display.unlock_local(lambda: self.verify(pin)):
+                self.setWindowTitle("Home Display — PIN rejected")
+        self.refresh()
+
+    def select(self, page):
+        self.display.requests.pop("local-manual", None)
+        self.display.select("local-manual", page)
+
+    def pin(self):
+        self.display.pin(self.display.page())
+
+    def lock(self):
+        self.more = False
+        self.control_page = "main"
+        self.display.lock()
+        self.refresh()
+
+    def toggle_more(self):
+        self.more = not self.more
+        self.refresh()
+
+    def toggle_diagnostics(self):
+        self.display.diagnostics = not self.display.diagnostics
+
+    def toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+
+def run(display, registry, video, options, gap=8, verify=None, bridge=None, controls=None, output=None):
+    app = QApplication([])
+    window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini" or options.usb_deck, verify, controls)
+    deck = None
+    if options.usb_deck:
+        from .deck import attach
+        try:
+            deck = attach(window, verify)
+        except (ImportError, OSError, RuntimeError, ValueError):
+            display.module_failures["streamdeck"] = "Stream Deck initialization failed"
+    if bridge:
+        window.canvas.timer.timeout.connect(bridge.drain)
+    if not options.demo:
+        from .reload import ConfigReload
+        reload = ConfigReload(options.config, display, video, window.canvas, window.set_controls, options.credentials)
+        reload_timer = QTimer(window)
+        reload_timer.timeout.connect(reload.poll)
+        reload_timer.start(1000)
+    controller = OutputController(window, options.fullscreen)
+    output = output or Output(width=options.resolution[0], height=options.resolution[1])
+    try:
+        controller.apply(output)
+    except ValueError as exc:
+        controller.error = str(exc)
+        if output.kind != "ndi" or not bridge:
+            raise
+    if bridge:
+        bridge.output = controller
+    try:
+        return app.exec()
+    finally:
+        controller.close()
+        display.lock()
+        if deck:
+            deck.close()

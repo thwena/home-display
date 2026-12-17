@@ -1,0 +1,18 @@
+version: 1
+modules: [clock]
+default: clock
+gap: 0
+output:
+  kind: hdmi
+pages:
+  clock:
+    - id: local-time
+      kind: clock
+      rect: [0, 0, 1, 1]
+      settings:
+        timezone: America/Chicago
+        format: 24
+        seconds: true
+        date: false
+        foreground: "#ff2222"
+        background: "#000000"

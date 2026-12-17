@@ -1,0 +1,35 @@
+version: 1
+modules: [clock, countdown, announcements, diagnostics]
+default: clock
+gap: 0
+pages:
+  clock:
+    - id: local-time
+      kind: clock
+      rect: [0, 0, 1, 1]
+      settings: {timezone: America/Chicago, seconds: true, date: false, foreground: "#ff2222", background: "#000000"}
+  countdown:
+    - id: main-timer
+      kind: countdown
+      rect: [0, 0, 1, 1]
+      settings:
+        duration: 300
+        return_layout: clock
+        foreground: "#ff2222"
+        background: "#000000"
+        warnings:
+          - {seconds: 60, color: "#ffff22"}
+          - {seconds: 10, color: "#ffffff"}
+  announcement:
+    - id: message
+      kind: text
+      rect: [0, 0, 1, 1]
+      settings: {text: "", background: "#000000"}
+controls:
+  main:
+    - {label: Clock, action: select, target: clock}
+    - {label: Countdown, action: select, target: countdown}
+    - {label: Start, action: countdown.start, target: main-timer}
+    - {label: Pause, action: countdown.pause, target: main-timer}
+    - {label: Resume, action: countdown.resume, target: main-timer}
+    - {label: Reset, action: countdown.reset, target: main-timer}

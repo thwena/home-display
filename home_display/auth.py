@@ -1,0 +1,141 @@
+"""Local credentials and revocable management access."""
+from contextlib import contextmanager
+import hashlib
+import json
+from pathlib import Path
+import secrets
+import sqlite3
+from time import time
+
+from .config import atomic_write
+
+
+def private_directory(path):
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.stat().st_mode & 0o077:
+        raise ValueError("State directory must have mode 0700")
+    return path
+
+
+def password_hash(value):
+    from argon2 import PasswordHasher
+    return PasswordHasher().hash(value)
+
+
+def verify_hash(encoded, value):
+    from argon2 import PasswordHasher
+    from argon2.exceptions import InvalidHashError, VerificationError
+    if len(value) > 512:
+        return False
+    try:
+        return PasswordHasher().verify(encoded, value)
+    except (InvalidHashError, VerificationError):
+        return False
+
+
+def enroll_pin(directory, pin, replace=False):
+    file = private_directory(directory) / "pin"
+    if file.exists() and not replace:
+        raise ValueError("PIN is already enrolled")
+    if not 8 <= len(pin) <= 32 or set(pin) - set("123456"):
+        raise ValueError("Use 8–32 presses using digits 1–6")
+    record = {"hash": password_hash(pin), "length": len(pin), "alphabet": "123456", "keys": 6}
+    atomic_write(file, json.dumps(record).encode())
+
+
+class PinVerifier:
+    def __init__(self, directory, clock=time):
+        self.path = private_directory(directory) / "pin"
+        self.clock = clock
+        self.failures = 0
+        self.next = 0
+
+    def record(self):
+        if self.path.is_file():
+            return json.loads(self.path.read_text())
+        return {}
+
+    def __call__(self, pin):
+        now = self.clock()
+        if now < self.next or not self.path.is_file():
+            return False
+        if verify_hash(self.record()["hash"], pin):
+            self.failures = 0
+            return True
+        self.failures += 1
+        self.next = now + min(60, 2 ** min(self.failures, 6))
+        return False
+
+
+def fingerprint(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class Store:
+    def __init__(self, directory):
+        self.path = private_directory(directory) / "access.sqlite3"
+        with self.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS accounts (
+                    username TEXT PRIMARY KEY, password TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS access (
+                    digest TEXT PRIMARY KEY, label TEXT NOT NULL, scope TEXT NOT NULL,
+                    expiry INTEGER NOT NULL, csrf TEXT
+                );
+                CREATE TABLE IF NOT EXISTS audit (
+                    at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL
+                );
+                PRAGMA user_version=1;
+            """)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def enroll(self, username, password, replace=False):
+        if not 1 <= len(username) <= 80 or not 12 <= len(password) <= 512:
+            raise ValueError("Use a username and a password of at least 12 characters")
+        encoded = password_hash(password)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM accounts").fetchone() and not replace:
+                raise ValueError("An administrator is already enrolled")
+            db.execute("DELETE FROM accounts")
+            db.execute("DELETE FROM access WHERE scope LIKE 'browser%'")
+            db.execute("INSERT INTO accounts VALUES (?, ?)", (username, encoded))
+
+    def login(self, username, password):
+        with self.connect() as db:
+            row = db.execute("SELECT password FROM accounts WHERE username = ?", (username,)).fetchone()
+        if row and verify_hash(row[0], password):
+            return self.issue(username, "browser", 8 * 3600)
+        return None
+
+    def issue(self, label, scope, duration):
+        token = secrets.token_urlsafe(32)
+        csrf = secrets.token_urlsafe(24) if scope.startswith("browser") else None
+        with self.connect() as db:
+            db.execute("DELETE FROM access WHERE expiry <= ?", (int(time()),))
+            db.execute("INSERT INTO access VALUES (?, ?, ?, ?, ?)",
+                       (fingerprint(token), label, scope, int(time()) + duration, csrf))
+        return token, csrf
+
+    def access(self, token):
+        with self.connect() as db:
+            return db.execute("SELECT label, scope, csrf FROM access WHERE digest = ? AND expiry > ?",
+                              (fingerprint(token), int(time()))).fetchone()
+
+    def revoke(self, token):
+        with self.connect() as db:
+            db.execute("DELETE FROM access WHERE digest = ?", (fingerprint(token),))
+
+    def audit(self, actor, action):
+        with self.connect() as db:
+            db.execute("INSERT INTO audit VALUES (?, ?, ?)", (int(time()), actor, action))

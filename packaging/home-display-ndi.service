@@ -1,0 +1,16 @@
+[Unit]
+Description=Home Display headless network output
+After=network.target
+
+[Service]
+User=home-display
+Group=home-display
+Environment=QT_QPA_PLATFORM=offscreen
+ExecStart=/opt/home-display/current/packaging/run-display
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

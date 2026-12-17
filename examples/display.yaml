@@ -1,0 +1,32 @@
+version: 1
+default: overview
+lock_page: clock
+gap: 8
+release_delay: 3
+disabled_modules: []
+sources:
+  camera_a:
+    main: rtsp://restream.example.invalid:8554/camera_a
+    sub: rtsp://restream.example.invalid:8554/camera_a_sub
+  camera_b:
+    main: rtsp://restream.example.invalid:8554/camera_b
+pages:
+  clock:
+    - {id: clock, kind: clock, rect: [0, 0, 1, 1]}
+  overview:
+    - {id: left, kind: camera, source: camera_a, label: Camera A, rect: [0, 0, 0.5, 1]}
+    - {id: right, kind: camera, source: camera_b, label: Camera B, rect: [0.5, 0, 0.5, 1]}
+  focus:
+    - {id: left, kind: camera, source: camera_a, label: Camera A, rect: [0, 0, 1, 1]}
+controls:
+  main:
+    - {label: Overview, action: select, target: overview}
+    - {label: Focus, action: select, target: focus}
+    - {label: Auto, action: auto}
+    - {label: Pin Layout, action: pin}
+    - {label: Lock, action: lock}
+    - {label: More, action: page, target: more}
+  more:
+    - {label: Diagnostics, action: diagnostics}
+    - {label: Fullscreen, action: fullscreen}
+    - {label: Back, action: page, target: main}

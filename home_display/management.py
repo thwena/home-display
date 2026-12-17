@@ -1,0 +1,474 @@
+"""Loopback management server whose commands run on the compositor thread."""
+import asyncio
+from dataclasses import asdict
+import json
+from concurrent.futures import Future
+from hashlib import sha256
+from queue import Empty, Full, Queue
+import secrets
+from threading import Thread
+from time import monotonic
+
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import BaseModel, Field
+
+from .capabilities import apply_content, capabilities
+from .config import atomic_write
+from .modules import status as module_status
+from .outputs import Output
+
+
+class Bridge:
+    def __init__(self):
+        self.output = None
+        self.queue = Queue(32)
+
+    async def call(self, command):
+        future = Future()
+        try:
+            self.queue.put_nowait((future, command))
+        except Full:
+            raise HTTPException(503, "Display busy") from None
+        try:
+            return await asyncio.wait_for(asyncio.wrap_future(future), 2)
+        except TimeoutError:
+            raise HTTPException(503, "Display unavailable") from None
+        except ValueError:
+            raise HTTPException(400, "Invalid display request") from None
+
+    def drain(self):
+        for _ in range(8):
+            try:
+                future, command = self.queue.get_nowait()
+            except Empty:
+                break
+            if future.set_running_or_notify_cancel():
+                try:
+                    future.set_result(command())
+                except Exception as error:
+                    future.set_exception(error)
+
+
+class Login(BaseModel):
+    username: str = Field(max_length=80)
+    password: str = Field(max_length=512)
+
+
+class Action(BaseModel):
+    action: str
+    layout: str = ""
+    trigger: str = Field(default="", max_length=80)
+    mode: str = "manual"
+    duration: int = Field(default=30, ge=1, le=86400)
+    priority: int = Field(default=0, ge=0, le=100)
+    target: str = Field(default="", max_length=120)
+    seconds: float | None = None
+    text: str | None = Field(default=None, max_length=4096)
+    expires: float | None = None
+
+
+def create_app(display, video, bridge, store, secure=True, config_path=None, oidc=None, output_path=None):
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    next_login = 0.0
+    started = monotonic()
+
+    def authorize(request, write=False):
+        bearer = request.headers.get("authorization", "")
+        browser = not bearer
+        token = request.cookies.get("display_session", "") if browser else bearer.removeprefix("Bearer ")
+        row = store.access(token) if token and (browser or bearer.startswith("Bearer ")) else None
+        if not row or row[1].startswith("browser") != browser:
+            raise HTTPException(401, "Authentication required")
+        actor, scope, csrf = row
+        if write and (scope == "read" or browser and not secrets.compare_digest(
+            csrf, request.headers.get("x-csrf-token", "")
+        )):
+            raise HTTPException(403, "Action denied")
+        return actor, scope, token, csrf
+
+    def status():
+        state = display.status()
+        state["capabilities"] = capabilities(display)
+        state["uptime_seconds"] = int(monotonic() - started)
+        state["modules"] = module_status(display.enabled, display.module_failures)
+        state["output"] = bridge.output.status() if bridge.output else None
+        state["countdowns"] = {name: {"remaining": timer.remaining(display.content.clock()),
+                                      "paused": timer.paused is not None, "expired": timer.expired}
+                               for name, timer in display.content.timers.items()}
+
+        if not state["locked"] and not state["sleeping"]:
+            state["streams"] = {("/".join(key) if isinstance(key, tuple) else key): {
+                "state": "offline" if feed.offline is not None else "live" if feed.last else "connecting",
+                "last_frame": feed.wall.isoformat() if feed.wall else None,
+            } for key, feed in video.feeds.items()}
+        else:
+            state["streams"] = {}
+        return state
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index():
+        page = PAGE
+        if oidc is not None:
+            page = page.replace('<form id="login">', '<a id="sso" href="/v1/oidc/login">Sign in with SSO</a>'
+                                + ('<form id="login" hidden>' if oidc.console_only_recovery else '<form id="login">'))
+        return HTMLResponse(page, headers={
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+        })
+
+    @app.get("/v1/oidc/login")
+    async def oidc_login():
+        if oidc is None:
+            raise HTTPException(404, "SSO unavailable")
+        try:
+            async with oidc.client() as client:
+                destination, binding = await oidc.begin(client)
+        except Exception:
+            raise HTTPException(503, "SSO unavailable") from None
+        response = RedirectResponse(destination)
+        response.set_cookie("display_oidc", binding, max_age=300, httponly=True,
+                            secure=True, samesite="lax", path="/v1/oidc/callback")
+        return response
+
+    @app.get("/v1/oidc/callback")
+    async def oidc_callback(request: Request, state: str, code: str):
+        if oidc is None:
+            raise HTTPException(404, "SSO unavailable")
+        try:
+            async with oidc.client() as client:
+                actor, role = await oidc.complete(client, state, code, request.cookies.get("display_oidc", ""))
+        except Exception:
+            store.audit("anonymous", "oidc-denied")
+            raise HTTPException(401, "SSO sign-in denied") from None
+        token, _ = store.issue(actor, f"browser-{role}", 8 * 3600)
+        response = RedirectResponse("/")
+        response.delete_cookie("display_oidc", path="/v1/oidc/callback")
+        response.set_cookie("display_session", token, max_age=28800, httponly=True,
+                            secure=True, samesite="strict")
+        store.audit(actor, "oidc-login")
+        return response
+
+    @app.post("/v1/login")
+    async def login(body: Login, response: Response):
+        nonlocal next_login
+        if oidc is not None and oidc.console_only_recovery:
+            raise HTTPException(403, "Use the local console")
+        now = monotonic()
+        if now < next_login:
+            raise HTTPException(429, "Try again shortly")
+        next_login = now + 2
+        issued = await asyncio.to_thread(store.login, body.username, body.password)
+        if not issued:
+            store.audit("anonymous", "login-failed")
+            raise HTTPException(401, "Invalid credentials")
+        token, csrf = issued
+        response.set_cookie("display_session", token, max_age=28800, httponly=True,
+                            secure=secure, samesite="strict")
+        response.headers["Cache-Control"] = "no-store"
+        store.audit(body.username, "login")
+        return {"csrf": csrf}
+
+    @app.get("/v1/session")
+    async def session(request: Request, response: Response):
+        _, scope, _, csrf = authorize(request)
+        if not scope.startswith("browser"):
+            raise HTTPException(403, "Browser session required")
+        response.headers["Cache-Control"] = "no-store"
+        return {"csrf": csrf, "role": scope.removeprefix("browser-") if scope != "browser" else "admin"}
+
+    @app.post("/v1/logout")
+    async def logout(request: Request, response: Response):
+        actor, _, token, _ = authorize(request, write=True)
+        store.revoke(token)
+        store.audit(actor, "logout")
+        response.delete_cookie("display_session")
+
+    @app.get("/v1/health")
+    @app.get("/v1/status")
+    async def get_status(request: Request, response: Response):
+        authorize(request)
+        response.headers["Cache-Control"] = "no-store"
+        return await bridge.call(status)
+
+    @app.post("/v1/actions")
+    async def action(body: Action, request: Request):
+        actor, scope, _, _ = authorize(request, write=True)
+        if scope == "browser-viewer":
+            raise HTTPException(403, "Viewer role cannot control the display")
+        if body.action == "unlock":
+            raise HTTPException(403, "Action denied")
+        if body.mode == "emergency" and scope not in {"emergency", "browser", "browser-admin"}:
+            raise HTTPException(403, "Emergency requests require a separate scope")
+
+        def apply():
+            if body.action not in capabilities(display)["actions"]:
+                raise HTTPException(403, "Action unavailable")
+            if "." in body.action:
+                apply_content(display, body.action, body.target, body.seconds, body.text, body.expires)
+            elif body.action == "blank":
+                display.sleeping = True
+                display.lock()
+            elif body.action == "restore":
+                display.wake()
+            elif body.action == "lock":
+                display.lock()
+            elif body.action == "auto":
+                display.resume()
+            elif body.action == "diagnostics":
+                display.diagnostics = not display.diagnostics
+            else:
+                mode = "pinned" if body.action == "pin" else body.mode
+                if body.action == "select" and mode == "pinned":
+                    raise ValueError("Use the pin action")
+                prefix = "pin" if mode == "pinned" else body.trigger or secrets.token_hex(8)
+                trigger = f"{actor}/{prefix}"
+                if mode == "pinned":
+                    display.pin(body.layout)
+                else:
+                    display.select(trigger, body.layout, mode, body.duration, body.priority)
+            return status()
+
+        result = await bridge.call(apply)
+        store.audit(actor, body.action)
+        return result
+
+    @app.get("/v1/capabilities")
+    async def discover(request: Request):
+        authorize(request)
+        return await bridge.call(lambda: capabilities(display))
+
+    @app.post("/v1/output")
+    async def select_output(body: dict, request: Request):
+        actor, scope, _, _ = authorize(request, write=True)
+        if scope not in {"browser", "browser-admin"} or output_path is None:
+            raise HTTPException(403, "Output configuration requires the browser administrator")
+        try:
+            choice = Output(**body)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Invalid output configuration") from None
+
+        def apply():
+            controller = bridge.output
+            if controller is None:
+                raise HTTPException(503, "Output unavailable")
+            previous = controller.current
+            if display.privacy:
+                display.lock()
+            try:
+                controller.apply(choice)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from None
+            try:
+                atomic_write(output_path, json.dumps(asdict(choice)).encode())
+            except OSError:
+                if previous:
+                    controller.apply(previous)
+                else:
+                    controller.close()
+                raise HTTPException(503, "Could not save output configuration") from None
+            return controller.status()
+
+        result = await bridge.call(apply)
+        store.audit(actor, "output-configure")
+        return result
+
+    @app.get("/editor", response_class=HTMLResponse)
+    async def editor(request: Request):
+        from .editor import EDITOR
+        _, scope, _, _ = authorize(request)
+        if scope not in {"browser", "browser-admin"}:
+            raise HTTPException(403, "Browser session required")
+        return HTMLResponse(EDITOR, headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
+                                       "style-src 'unsafe-inline'; frame-ancestors 'none'",
+        })
+
+    async def editor_access(request, write=False):
+        actor, scope, _, _ = authorize(request, write=write)
+        if scope not in {"browser", "browser-admin"} or config_path is None:
+            raise HTTPException(403, "Editor unavailable")
+        if await bridge.call(lambda: display.locked or display.sleeping):
+            raise HTTPException(423, "Display locked")
+        return actor
+
+    @app.get("/v1/editor")
+    async def read_layout(request: Request, response: Response):
+        import yaml
+        await editor_access(request)
+        from .config import parse
+
+        def read():
+            if display.locked or display.sleeping:
+                raise HTTPException(423, "Display locked")
+            document = config_path.read_bytes()
+            parse(document)
+            return {"layout": yaml.safe_load(document), "yaml": document.decode(),
+                    "revision": sha256(document).hexdigest()}
+
+        response.headers["Cache-Control"] = "no-store"
+        return await bridge.call(read)
+
+    @app.post("/v1/editor/{operation}")
+    async def translate_layout(operation: str, body: dict, request: Request):
+        import yaml
+        from .config import parse
+        await editor_access(request, write=True)
+        try:
+            if operation == "parse":
+                document = body["yaml"]
+                if not isinstance(document, str) or len(document) > 262144:
+                    raise ValueError
+                parse(document)
+                return {"layout": yaml.safe_load(document)}
+            if operation == "format":
+                document = yaml.safe_dump(body["layout"], sort_keys=False)
+                parse(document)
+                return {"yaml": document}
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(400, "Invalid layout document") from None
+        raise HTTPException(404, "Unknown editor operation")
+
+    @app.put("/v1/editor")
+    async def write_layout(body: dict, request: Request):
+        import yaml
+        from .config import save
+        actor = await editor_access(request, write=True)
+        def write():
+            if display.locked or display.sleeping:
+                raise HTTPException(423, "Display locked")
+            if body.get("revision") != sha256(config_path.read_bytes()).hexdigest():
+                raise HTTPException(409, "Layout changed on disk")
+            try:
+                save(config_path, yaml.safe_dump(body["layout"], sort_keys=False))
+            except (KeyError, ValueError):
+                raise HTTPException(400, "Invalid layout document") from None
+            return {"saved": True}
+
+        result = await bridge.call(write)
+        store.audit(actor, "layout-save")
+        return result
+
+    @app.websocket("/v1/status/ws")
+    async def websocket(socket: WebSocket):
+        # WebSockets use bearer credentials only, avoiding cookie-based cross-origin access.
+        header = socket.headers.get("authorization", "")
+        if not header.startswith("Bearer "):
+            await socket.close(code=1008)
+            return
+        token = header.removeprefix("Bearer ")
+        row = store.access(token)
+        if not row or row[1].startswith("browser"):
+            await socket.close(code=1008)
+            return
+        await socket.accept()
+        try:
+            while store.access(token):
+                await socket.send_json(await bridge.call(status))
+                await asyncio.sleep(1)
+            await socket.close(code=1008)
+        except (WebSocketDisconnect, OSError):
+            pass
+        except HTTPException:
+            await socket.close(code=1011)
+
+    return app
+
+
+def start(app, port, cert, key):
+    import uvicorn
+
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False,
+                            ssl_certfile=cert, ssl_keyfile=key)
+    server = uvicorn.Server(config)
+    thread = Thread(target=server.run, daemon=True)
+    thread.start()
+    return server
+
+
+PAGE = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Home Display</title>
+<body><h1>Home Display</h1>
+<form id="login"><label>Username <input name="username" required autocomplete="username"></label>
+<label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+<button>Sign in</button></form>
+<section id="controls" hidden><a href="/editor">Layout editor</a>
+<label>Layout <input id="layout"></label>
+<button data-action="select">Select</button><button data-action="pin">Pin</button>
+<button data-action="auto">Auto</button><button data-action="lock">Lock</button>
+<button data-action="diagnostics">Diagnostics</button>
+<button id="logout">Sign out</button></section>
+<form id="output" hidden>
+<h2>Display output</h2>
+<label>Output <select name="kind"><option value="hdmi">HDMI</option>
+<option value="displaylink">DisplayLink</option><option value="ndi">NDI</option></select></label>
+<label>Screen or NDI sender name <input name="target" list="screens" maxlength="120"></label>
+<datalist id="screens"></datalist>
+<label>Width <input name="width" type="number" min="320" max="3840" value="1280"></label>
+<label>Height <input name="height" type="number" min="200" max="2160" value="720"></label>
+<label>FPS <input name="fps" type="number" min="1" max="30" value="15"></label>
+<button>Apply output</button></form>
+<pre id="status" aria-live="polite"></pre>
+<script>
+const form = document.querySelector("#login"), controls = document.querySelector("#controls");
+const status = document.querySelector("#status"), layout = document.querySelector("#layout");
+let csrf, outputReady = false;
+const outputForm = document.querySelector("#output");
+async function call(path, body) {
+  const res = await fetch("/v1/" + path, body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type":"application/json", "X-CSRF-Token":csrf || ""},
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw Error(typeof error.detail === "string" ? error.detail : "Request returned " + res.status);
+  }
+  return await res.json();
+}
+async function refresh() {
+  try {
+    const data = await call("status");
+    status.textContent = JSON.stringify(data, null, 2);
+    if (data.output) {
+      document.querySelector("#screens").replaceChildren(...data.output.screens.map(name => new Option(name)));
+      if (!outputReady && data.output.active) {
+        for (const [key, value] of Object.entries(data.output.active)) outputForm.elements[key].value = value;
+        outputReady = true;
+      }
+    }
+  }
+  catch (error) { status.textContent = error.message; }
+}
+function signedIn(session) {
+  csrf = session.csrf; form.hidden = true; controls.hidden = false;
+  outputForm.hidden = Boolean(session.role && session.role !== "admin");
+  if (document.querySelector("#sso")) document.querySelector("#sso").hidden = true;
+  if (session.role && session.role !== "admin") controls.querySelector("a").hidden = true;
+  if (session.role === "viewer") {
+    controls.querySelectorAll("[data-action],label").forEach(element => element.hidden = true);
+  }
+  refresh();
+}
+form.onsubmit = async event => {
+  event.preventDefault();
+  try { signedIn(await call("login", Object.fromEntries(new FormData(form)))); form.reset(); }
+  catch (error) { status.textContent = error.message; }
+};
+controls.onclick = async event => {
+  const action = event.target.dataset.action;
+  if (!action) return;
+  try { status.textContent = JSON.stringify(await call("actions", {action, layout:layout.value}), null, 2); }
+  catch (error) { status.textContent = error.message; }
+};
+outputForm.onsubmit = async event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(outputForm));
+  for (const key of ["width", "height", "fps"]) data[key] = Number(data[key]);
+  try { await call("output", data); await refresh(); }
+  catch (error) { status.textContent = error.message; }
+};
+document.querySelector("#logout").onclick = async () => { await call("logout", {}); location.reload(); };
+call("session").then(signedIn).catch(() => {});
+setInterval(() => { if (csrf) refresh(); }, 3000);
+</script></body></html>"""
