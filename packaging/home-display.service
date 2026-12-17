@@ -1,0 +1,16 @@
+[Unit]
+Description=Home Display native compositor
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m home_display.cli --config %h/.config/home-display/display.yaml --fullscreen
+WorkingDirectory=%h/.local/share/home-display
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target

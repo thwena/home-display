@@ -1,0 +1,130 @@
+"""Display state, view arbitration and the shared privacy gate."""
+from dataclasses import dataclass, field
+from time import monotonic
+
+PRIORITY = {"event": 0, "manual": 1, "pinned": 2, "emergency": 3}
+
+
+@dataclass(frozen=True)
+class Tile:
+    id: str
+    kind: str
+    rect: tuple[float, float, float, float]
+    source: str = ""
+    label: str = ""
+    quality: str = "auto"
+    fit: str = "contain"
+    layer: int = 0
+
+
+@dataclass(frozen=True)
+class Request:
+    trigger: str
+    page: str
+    mode: str
+    priority: int
+    expires: float | None
+    order: int
+
+
+@dataclass
+class Display:
+    pages: dict[str, tuple[Tile, ...]]
+    default: str
+    lock_page: str
+    clock: object = monotonic
+    locked: bool = field(default=True, init=False)
+    sleeping: bool = False
+    diagnostics: bool = False
+    requests: dict[str, Request] = field(default_factory=dict, init=False)
+    _order: int = field(default=0, init=False)
+    _save_pin: object = field(default=None, init=False)
+    _lock_callbacks: list = field(default_factory=list, init=False)
+
+    def on_lock(self, callback):
+        self._lock_callbacks.append(callback)
+
+    def lock(self):
+        self.locked = True
+        for callback in self._lock_callbacks:
+            callback()
+
+    def wake(self):
+        self.lock()
+        self.sleeping = False
+
+    def unlock_local(self, verify):
+        if not self.sleeping and verify():
+            self.locked = False
+        return not self.locked
+
+    def select(self, trigger, page, mode="manual", duration=30, priority=0):
+        if not trigger or page not in self.pages or page == self.lock_page or mode not in PRIORITY:
+            raise ValueError("Invalid view request")
+        if mode != "pinned" and not 0 < duration <= 86400:
+            raise ValueError("Duration must be between 0 and 86400 seconds")
+        if trigger in self.requests:
+            self.active()
+            if trigger in self.requests:
+                return False
+        self._order += 1
+        expires = None if mode == "pinned" else self.clock() + duration
+        self.requests[trigger] = Request(trigger, page, mode, priority, expires, self._order)
+        return True
+
+    def attach_pin_storage(self, load, save):
+        page = load()
+        if page in self.pages and page != self.lock_page:
+            self.select("pin", page, mode="pinned")
+        self._save_pin = save
+
+    def pin(self, page):
+        if page == self.lock_page or page not in self.pages:
+            raise ValueError("Invalid pinned page")
+        if self._save_pin:
+            self._save_pin(page)
+        self.requests.pop("pin", None)
+        self.select("pin", page, mode="pinned")
+
+    def resume(self):
+        if self._save_pin:
+            self._save_pin(None)
+        self.requests = {
+            key: req for key, req in self.requests.items() if req.mode in {"event", "emergency"}
+        }
+
+    def active(self):
+        now = self.clock()
+        for key, req in tuple(self.requests.items()):
+            if req.expires is not None and req.expires <= now:
+                del self.requests[key]
+        return max(self.requests.values(),
+                   key=lambda req: (PRIORITY[req.mode], req.priority, req.order), default=None)
+
+    def page(self):
+        if self.locked or self.sleeping:
+            return self.lock_page
+        active = self.active()
+        return active.page if active else self.default
+
+    def visible(self, registry):
+        if self.sleeping:
+            return ()
+        return tuple(
+            tile for tile in sorted(self.pages[self.page()], key=lambda tile: tile.layer)
+            if registry.allows(tile.kind, self.locked)
+        )
+
+    def status(self):
+        active = None if self.locked or self.sleeping else self.active()
+        return {
+            "layout": self.page(),
+            "mode": "sleeping" if self.sleeping else "locked" if self.locked
+                    else active.mode if active else "auto",
+            "locked": self.locked,
+            "sleeping": self.sleeping,
+            "trigger": active.trigger if active else None,
+            "remaining": max(0, active.expires - self.clock())
+                         if active and active.expires is not None else None,
+            "diagnostics": self.diagnostics and not (self.locked or self.sleeping),
+        }

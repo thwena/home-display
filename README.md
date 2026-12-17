@@ -1,1 +1,164 @@
-# home-display
+# Home Display
+
+Home Display is a native Linux camera viewer. A single Qt compositor draws
+camera, clock and diagnostics widgets. The process starts on the privacy clock
+and starts decoders after a successful local unlock. Management and Home
+Assistant can lock the display and request layouts through the API.
+
+## Run the simulator
+
+Use Python 3.11 or newer in a virtual environment.
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e '.[qt,management]'
+home-display --demo --cameras 2 --streamdeck mini --resolution 1920x1080
+```
+
+Click **Unlock demo** to show the two moving synthetic sources. Choose
+**Camera 1**, **Camera 2** or **Overview** to switch layouts. Open **More**
+to show diagnostics, lock, toggle fullscreen or cycle a synthetic source
+through disconnect, frozen delivery and recovery. Frozen delivery is detected
+after two seconds. The simulator uses memory-only settings and supports
+`--fullscreen` and up to six sources.
+
+## Native Linux setup
+
+Debian 13 publishes `python3-pyside6.qtwidgets` for ARM64 and x86-64.
+On Debian 13 or Raspberry Pi OS Trixie 64-bit, check the device's repositories
+with `apt-cache policy python3-pyside6.qtwidgets python3-gi gir1.2-gst-plugins-base-1.0`.
+Use the distro Python so Qt and GObject introspection load the distro libraries.
+
+```bash
+sudo apt install python3-pyside6.qtwidgets python3-gi python3-yaml python3-argon2 \
+  gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+/usr/bin/python3 -m home_display.cli validate examples/display.yaml
+/usr/bin/python3 -m home_display.cli enroll-pin
+/usr/bin/python3 -m home_display.cli --config examples/display.yaml
+```
+
+Copy the example to a local location and replace the documentation endpoints with
+RTSP restreams. When the server requires credentials, put them in an owner-only
+JSON file with source IDs mapped to username/password pairs and pass
+`--credentials /path/to/rtsp.json`. Keep the credentials file at mode 0600.
+Main and substreams share the same source credentials. Audio is excluded at the
+GStreamer source. Decoders are shared by source and selected quality, and
+inactive decoders stop after the configured grace period. Diagnostics show
+the decoder elements reported by GStreamer.
+
+For a physical Stream Deck use `--usb-deck` and install the optional
+`deck` dependencies in the environment used to run the app. The Linux user
+session needs access to the device via your distribution's HID rules.
+The local PIN uses eight to 32 presses on keys 1–6. The keypad shows the
+number of entered digits, discards partial entry after 20 seconds and supports
+holding a key to clear. Use the on-screen PIN prompt when no Deck is attached.
+Use `enroll-pin --replace` as the display account from a trusted local console
+for recovery.
+
+For systemd, use the example under `packaging/`. The session must activate
+`graphical-session.target` and pass its graphical environment to the user
+manager. Start at 1080p. The first production boot displays the clock while
+credentials, network and video availability are independently provisioned.
+
+## Change layouts
+
+Coordinates are fractional `[x, y, width, height]` in top-left order.
+The camera quality defaults to `auto`, selecting the substream for tiles
+covering at most half the display when it is configured. Use `main` to
+override this selection. The renderer polls the active file and applies
+valid changes on its own thread, relocking the display during the change.
+Invalid edits leave the running configuration in place.
+
+```bash
+home-display validate edit.yaml
+home-display apply edit.yaml display.yaml
+home-display rollback display.yaml
+```
+
+The local browser editor supports geometry preview, drag and resize on a 5%
+grid, numeric geometry, an even grid preset, undo and redo, and YAML editing.
+Use **Use YAML** to parse direct YAML changes before saving. Saving checks
+the document revision and preserves a backup. The editor uses diagram
+previews without camera images.
+
+The optional `controls` map defines pages of up to six buttons each, beginning
+with `main`. A button has a `label` and `action`. Use a `target` layout for
+`select` or another control page for `page`. Other actions are `auto`, `pin`,
+`lock`, `diagnostics` and `fullscreen`. The display replaces all controls with
+the local unlock prompt while locked.
+
+## Management API
+
+Install the `management` extra, run `home-display enroll-admin admin`
+from the local console, and start the display with `--management-port 8443
+--tls-cert /path/to/cert.pem --tls-key /path/to/key.pem`. The server listens
+on 127.0.0.1. For LAN clients, provision a trusted TLS reverse proxy with a
+verified upstream TLS connection. Run `home-display issue-token automation
+--scope control` to create an automation credential. Store the returned value
+privately. Use `read` for clients only reading state and `emergency` only
+for explicitly authorized emergency requests. Revoke a token with
+`home-display revoke-token` from the local console.
+
+| Route | Access | Purpose |
+| --- | --- | --- |
+| GET /v1/health, /v1/status | Read or higher | Layout, mode, lock, trigger, remaining time and permitted stream health |
+| WS /v1/status/ws | Bearer token | Status updates, with continued token validity checks |
+| POST /v1/actions | Control or higher | Select, pin, auto, diagnostics and lock |
+| POST /v1/login, /v1/logout | Local admin account | Browser session lifecycle |
+| GET /editor | Local admin session | Browser layout editor |
+
+Example action payload for the REST API:
+
+```json
+{"action":"select","layout":"focus","mode":"event","trigger":"entry-door","duration":30,"priority":20}
+```
+
+Send the API token in the `Authorization: Bearer` header. An active request
+with the same caller and trigger is deduplicated. Privacy lock takes
+precedence over every request. When unlocked, the display chooses emergency,
+pinned, manual, event, then default. Pinned layouts persist across restarts,
+but each restart begins locked. The browser uses a secure HttpOnly session
+cookie and a CSRF token for writes. Browser login and API actions have no
+display unlock capability.
+
+## Optional OpenID Connect
+
+Pass `--oidc /path/to/oidc.json` to management with an owner-only settings file.
+Set `issuer`, `client_id`, `client_secret`, and `redirect_uri` for your
+provider. The external HTTPS redirect URI ends in `/v1/oidc/callback`.
+Set `role_claim` to the ID token claim that carries trusted groups
+(default `groups`) and `roles` to a mapping of provider group names to
+`admin`, `operator` or `viewer`. Register a confidential authorization-code
+client using the client-secret Basic token endpoint authentication method.
+Set `console_only_recovery` to true to disable browser password login
+while SSO is configured. Administrators can edit layouts, operators can
+control the display and viewers can inspect state. All roles remain subject
+to the local privacy lock.
+
+## Validation
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
+```
+
+For a real synthetic RTSP test, install `gir1.2-gst-rtsp-server-1.0` and
+`gstreamer1.0-plugins-ugly` in addition to the native GStreamer dependencies.
+
+```bash
+HOME_DISPLAY_RTSP_TEST=1 /usr/bin/python3 -m unittest discover -s tests -p test_rtsp.py -v
+```
+
+The test creates a loopback-only moving H.264 RTSP fixture on TCP port 18554.
+It verifies first-frame delivery, retained imagery after process loss and
+automatic recovery when the fixture restarts. CI has separate jobs for
+the Qt simulator and Linux RTSP fixture.
+
+For hardware validation, verify boot and unclean restart start on the clock,
+HDMI hotplug, sleep/wake, RTSP stall and reconnect, USB loss/reconnect and
+Deck PIN enrollment/recovery. Measure sustained CPU, RAM, dropped frames,
+temperature and network throughput with two and six feeds, using main and
+substream combinations. Record 1080p and 4K results separately.
+
+Remaining work includes Git-backed layout editing, Deck-to-HA calls, hardware-specific diagnostics, hardware power management, and desktop FIDO2 integration.
