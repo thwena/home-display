@@ -26,7 +26,7 @@ def validate(settings):
         value = settings["size_percent"]
         if type(value) not in (int, float) or not isfinite(value) or not 1 <= value <= 100:
             raise ValueError("Clock size_percent must be between 1 and 100")
-    if settings.get("face", "ticks") not in ("ticks", "numbers", "railway", "minimal"):
+    if settings.get("face", "ticks") not in ("ticks", "numbers", "railway", "minimal", "classic"):
         raise ValueError("Unknown analog clock face")
     if settings.get("style", "digital") not in ("digital", "analog"):
         raise ValueError("Clock style must be digital or analog")

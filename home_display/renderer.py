@@ -145,17 +145,20 @@ class Canvas(QWidget):
         else:
             radius = min(rect.width() * .98, face_height * .98 * percent / 100) / 2
         face = settings.get("face", "ticks")
+        classic = face == "classic"
         color = self.color(settings.get("foreground", TEXT), settings)
         painter.save()
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.translate(rect.center().x(), rect.y() + face_height / 2)
-            painter.setPen(QPen(color, max(1, radius * .015)))
+            rim = color.darker(450) if classic else color
+            painter.setPen(QPen(rim, max(1, radius * (.026 if classic else .015))))
             if face != "minimal":
                 painter.drawEllipse(QRectF(-radius, -radius, radius * 2, radius * 2))
-            marks = {"ticks": 12, "numbers": 12, "railway": 60, "minimal": 4}[face]
-            if face == "numbers":
+            if face in ("numbers", "classic"):
+                painter.setPen(color)
                 font = QFont(settings["font"]) if settings.get("font") else QFont()
+                font.setBold(classic)
                 font.setPixelSize(max(1, round(radius * .18)))
                 painter.setFont(font)
                 label_size = radius * .32
@@ -165,17 +168,37 @@ class Canvas(QWidget):
                     y = -cos(angle) * radius * .78
                     painter.drawText(QRectF(x - label_size / 2, y - label_size / 2,
                                             label_size, label_size), CENTER, str(hour))
-            else:
+            if face != "numbers":
+                marks = {"ticks": 12, "classic": 60, "railway": 60, "minimal": 4}[face]
                 for mark in range(marks):
-                    inner = .83 if face != "railway" or mark % 5 == 0 else .89
+                    minor = marks == 60 and mark % 5 != 0
+                    if classic:
+                        painter.setPen(QPen(color.darker(210) if minor else color,
+                                            max(1, radius * (.009 if minor else .018))))
+                    else:
+                        painter.setPen(QPen(color, max(1, radius * .015)))
+                    inner = .92 if minor and classic else .89 if minor else .85 if classic else .83
                     painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
                     painter.rotate(360 / marks)
-            for angle, length, width in zip(hands, (.5, .72, .84), (.045, .028, .012)):
+            lengths = (.49, .72, .79) if classic else (.5, .72, .84)
+            widths = (.075, .045, .018) if classic else (.045, .028, .012)
+            accent = self.color("#e54747", settings)
+            for index, (angle, length, width) in enumerate(zip(hands, lengths, widths)):
                 painter.save()
                 painter.rotate(angle)
-                painter.setPen(QPen(color, max(1, radius * width)))
-                painter.drawLine(QLineF(0, 0, 0, -radius * length))
+                second = classic and index == 2
+                pen = QPen(accent if second else color, max(1, radius * width))
+                if classic:
+                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(pen)
+                tail = radius * .12 if second else 0
+                painter.drawLine(QLineF(0, tail, 0, -radius * length))
                 painter.restore()
+            if classic:
+                hub = radius * .035
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(accent if len(hands) == 3 else color)
+                painter.drawEllipse(QRectF(-hub, -hub, hub * 2, hub * 2))
         finally:
             painter.restore()
         if date:

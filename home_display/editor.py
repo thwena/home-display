@@ -131,7 +131,7 @@ function renderClockSettings() {
 
   select("style", "Style", [["digital","Digital"],["analog","Analog"]], "digital");
   if (analog) {
-    select("face", "Face", [["ticks","Ticks"],["numbers","Numbers"],["railway","Railway"],["minimal","Minimal"]], "ticks");
+    select("face", "Face", [["ticks","Ticks"],["numbers","Numbers"],["railway","Railway"],["minimal","Minimal"],["classic","Classic"]], "ticks");
   } else {
     select("format", "Time format", [[12,"12-hour"],[24,"24-hour"]], 24, Number);
   }

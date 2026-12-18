@@ -272,4 +272,5 @@ settings:
 ```
 
 Analog faces are `ticks` (default), `numbers` (1–12), `railway` (minute
-marks), and `minimal` (four marks without an outer ring).
+marks), `minimal` (four marks without an outer ring), and `classic`
+(numerals, minute marks, rounded hands, and a red second hand).

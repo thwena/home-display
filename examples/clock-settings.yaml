@@ -1,4 +1,4 @@
-# Four analog faces and a digital clock. Each widget has independent settings.
+# Five analog faces and a digital clock. Each widget has independent settings.
 version: 1
 modules: [clock]
 default: clocks
@@ -25,7 +25,7 @@ pages:
         alignment: center          # left, center or right; applies to text
     - id: analog-ticks
       kind: clock
-      rect: [0, 0.5, 0.25, 0.5]
+      rect: [0, 0.5, 0.2, 0.5]
       settings:
         style: analog
         face: ticks                # Default; 12 hour marks
@@ -34,7 +34,7 @@ pages:
         date: false
     - id: analog-numbers
       kind: clock
-      rect: [0.25, 0.5, 0.25, 0.5]
+      rect: [0.2, 0.5, 0.2, 0.5]
       settings:
         style: analog
         face: numbers              # Arabic numerals 1–12
@@ -43,7 +43,7 @@ pages:
         date: false
     - id: analog-railway
       kind: clock
-      rect: [0.5, 0.5, 0.25, 0.5]
+      rect: [0.4, 0.5, 0.2, 0.5]
       settings:
         style: analog
         face: railway              # Minute marks with longer hour marks
@@ -52,10 +52,19 @@ pages:
         date: false
     - id: analog-minimal
       kind: clock
-      rect: [0.75, 0.5, 0.25, 0.5]
+      rect: [0.6, 0.5, 0.2, 0.5]
       settings:
         style: analog
         face: minimal              # Four marks without a ring
         size_percent: 100
         seconds: false
+        date: false
+    - id: analog-classic
+      kind: clock
+      rect: [0.8, 0.5, 0.2, 0.5]
+      settings:
+        style: analog
+        face: classic
+        size_percent: 100
+        seconds: true
         date: false
