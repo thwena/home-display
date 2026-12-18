@@ -357,8 +357,6 @@ class Window(QWidget):
         self.controls = QHBoxLayout(self.controls_widget)
         self.controls.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.controls_widget)
-        if not demo and not display.privacy and not controls:
-            self.controls_widget.hide()
         display.on_lock(self.refresh)
         self.refresh()
 
@@ -386,6 +384,13 @@ class Window(QWidget):
                         lambda page=name: self.select(page)) for name in names[:3 if self.deck else 6]]
             actions += [("Auto", self.display.resume), ("Pin Layout", self.pin), ("More", self.toggle_more)]
         self.actions = actions
+        physical_deck = self.display.deck_model is not None and "streamdeck" in self.display.enabled
+        show_controls = self.demo or self.display.locked or (
+            not physical_deck and (self.display.privacy or bool(self.control_pages))
+        )
+        self.controls_widget.setVisible(show_controls)
+        if not show_controls:
+            return
         for title, action in actions:
             button = QPushButton(title)
             button.clicked.connect(action)
