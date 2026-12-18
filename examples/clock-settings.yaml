@@ -1,0 +1,61 @@
+# Four analog faces and a digital clock. Each widget has independent settings.
+version: 1
+modules: [clock]
+default: clocks
+gap: 0
+output:
+  kind: hdmi
+pages:
+  clocks:
+    - id: digital
+      kind: clock
+      rect: [0, 0, 1, 0.5]
+      settings:
+        style: digital             # digital or analog
+        format: 12                 # 12 or 24, digital only
+        size_percent: 95           # 1–100; digital width or analog height
+        # size: 240                # 10–2000 pixels; used without size_percent
+        seconds: true
+        date: true
+        timezone: America/Chicago  # Omit to use the display's local timezone
+        foreground: "#ff4444"
+        background: "#000000"      # Omit to leave the widget background clear
+        brightness: 1.0            # 0–1; dims widget colors
+        font: "DejaVu Sans"        # Digital text, date and analog numerals
+        alignment: center          # left, center or right; applies to text
+    - id: analog-ticks
+      kind: clock
+      rect: [0, 0.5, 0.25, 0.5]
+      settings:
+        style: analog
+        face: ticks                # Default; 12 hour marks
+        size_percent: 100
+        seconds: false
+        date: false
+    - id: analog-numbers
+      kind: clock
+      rect: [0.25, 0.5, 0.25, 0.5]
+      settings:
+        style: analog
+        face: numbers              # Arabic numerals 1–12
+        size_percent: 100
+        seconds: false
+        date: false
+    - id: analog-railway
+      kind: clock
+      rect: [0.5, 0.5, 0.25, 0.5]
+      settings:
+        style: analog
+        face: railway              # Minute marks with longer hour marks
+        size_percent: 100
+        seconds: true
+        date: false
+    - id: analog-minimal
+      kind: clock
+      rect: [0.75, 0.5, 0.25, 0.5]
+      settings:
+        style: analog
+        face: minimal              # Four marks without a ring
+        size_percent: 100
+        seconds: false
+        date: false
