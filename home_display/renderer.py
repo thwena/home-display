@@ -185,9 +185,12 @@ class Canvas(QWidget):
                             # Short outer tip and a long taper toward the hub.
                             diamond = QPainterPath()
                             diamond.moveTo(0, -radius * .96)
-                            diamond.lineTo(radius * .072, -radius * .83)
-                            diamond.lineTo(0, -radius * .38)
-                            diamond.lineTo(-radius * .072, -radius * .83)
+                            diamond.lineTo(radius * .052, -radius * .85)
+                            diamond.cubicTo(radius * .049, -radius * .76,
+                                            radius * .018, -radius * .69, 0, -radius * .60)
+                            diamond.cubicTo(-radius * .018, -radius * .69,
+                                            -radius * .049, -radius * .76,
+                                            -radius * .052, -radius * .85)
                             diamond.closeSubpath()
                             painter.fillPath(diamond, color)
                         else:
