@@ -155,21 +155,23 @@ class Canvas(QWidget):
             painter.setPen(QPen(rim, max(1, radius * (.026 if classic else .015))))
             if face != "minimal":
                 painter.drawEllipse(QRectF(-radius, -radius, radius * 2, radius * 2))
-            if face in ("numbers", "classic"):
+            if face in ("numbers", "classic", "quarter-numbers"):
                 painter.setPen(color)
                 font = QFont(settings["font"]) if settings.get("font") else QFont()
                 font.setBold(classic)
                 font.setPixelSize(max(1, round(radius * .145)))
                 painter.setFont(font)
                 label_size = radius * .32
-                for hour in range(1, 13):
+                hours = (3, 6, 9, 12) if face == "quarter-numbers" else range(1, 13)
+                for hour in hours:
                     angle = hour * tau / 12
                     x = sin(angle) * radius * .72
-                    y = -cos(angle) * radius * .78
+                    y = -cos(angle) * radius * .72
                     painter.drawText(QRectF(x - label_size / 2, y - label_size / 2,
                                             label_size, label_size), CENTER, str(hour))
             if face != "numbers":
-                marks = {"ticks": 12, "classic": 60, "railway": 60, "minimal": 4}[face]
+                marks = {"ticks": 12, "classic": 60, "railway": 60, "minimal": 4,
+                         "quarter-numbers": 12, "quarter-diamonds": 12}[face]
                 for mark in range(marks):
                     minor = marks == 60 and mark % 5 != 0
                     if classic:
@@ -178,7 +180,16 @@ class Canvas(QWidget):
                     else:
                         painter.setPen(QPen(color, max(1, radius * .015)))
                     inner = .92 if minor and classic else .89 if minor else .85 if classic else .83
-                    painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
+                    if face == "quarter-diamonds" and mark % 3 == 0:
+                        diamond = QPainterPath()
+                        diamond.moveTo(0, -radius * .97)
+                        diamond.lineTo(radius * .028, -radius * .84)
+                        diamond.lineTo(0, -radius * .71)
+                        diamond.lineTo(-radius * .028, -radius * .84)
+                        diamond.closeSubpath()
+                        painter.fillPath(diamond, color)
+                    elif face != "quarter-numbers" or mark % 3 != 0:
+                        painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
                     painter.rotate(360 / marks)
             lengths = (.49, .72, .79) if classic else (.5, .72, .84)
             widths = (.075, .045, .018) if classic else (.045, .028, .012)

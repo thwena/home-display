@@ -279,3 +279,7 @@ Analog hour and minute hands accept `hand_style: bars` (default), `spade`,
 or `diamond`. The optional thin second hand keeps its shape. Set
 `hour_color`, `minute_color`, and `second_color` independently with six-digit
 hex colors, or leave them unset to use the face defaults.
+
+Use `face: quarter-numbers` to replace the four quarter-hour marks with
+12, 3, 6, and 9. Use `face: quarter-diamonds` for elongated diamond marks
+at those same positions. Both retain the other eight hour ticks.

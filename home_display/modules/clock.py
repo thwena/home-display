@@ -28,7 +28,8 @@ def validate(settings):
             raise ValueError("Clock size_percent must be between 1 and 100")
     if settings.get("hand_style", "bars") not in ("bars", "spade", "diamond"):
         raise ValueError("Unknown analog clock hand style")
-    if settings.get("face", "ticks") not in ("ticks", "numbers", "railway", "minimal", "classic"):
+    if settings.get("face", "ticks") not in ("ticks", "numbers", "railway", "minimal", "classic",
+                                            "quarter-numbers", "quarter-diamonds"):
         raise ValueError("Unknown analog clock face")
     if settings.get("style", "digital") not in ("digital", "analog"):
         raise ValueError("Clock style must be digital or analog")
