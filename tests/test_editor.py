@@ -48,6 +48,15 @@ async function fetch(path,req) {
 setImmediate(async()=>{
   const click=id=>get("#"+id).onclick();
   const go=page=>{pages.value=page;pages.onchange();};
+  assert.equal(get("#deck-controls").hidden,true);
+  for (const [model,keys] of [["mini",6],["standard",15],["xl",32]]) {
+    get("#deck-model").onchange({target:{value:model}});
+    assert.equal(get("#deck-keys").children.length,keys);
+  }
+  name="more";click("deck-new");
+  assert.equal(documentData.controls.more[0].target,"main");
+  click("undo");
+  assert.ok(!Object.hasOwn(documentData.controls,"more"));
   name="Local";click("rename-page");
   assert.equal(documentData.controls.main[0].target,name);
   assert.equal(documentData.pages.countdown[0].settings.return_layout,name);

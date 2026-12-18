@@ -48,7 +48,9 @@ GStreamer source. Decoders are shared by source and selected quality, and
 inactive decoders stop after the configured grace period. Diagnostics show
 the decoder elements reported by GStreamer.
 
-For a physical Stream Deck enable the `streamdeck` module and install the optional
+For a physical Stream Deck enable the `streamdeck` module, select its physical
+model in the layout editor (or set `deck_model: mini`, `standard`, or `xl` at
+the top level of the YAML), and install the optional
 `deck` dependencies in the environment used to run the app. The Linux user
 session needs access to the device via your distribution's HID rules.
 The local PIN uses eight to 32 presses on keys 1–6. The keypad shows the
@@ -101,7 +103,7 @@ Use **Use YAML** to parse direct YAML changes before saving. Saving checks
 the document revision and preserves a backup. The editor uses diagram
 previews without camera images.
 
-The optional `controls` map defines pages of up to six buttons each, beginning
+The optional `controls` map defines button pages sized to the selected model, beginning
 with `main`. A button has a `label` and `action`. Use a `target` layout for
 `select` or another control page for `page`. Other actions are `auto`, `pin`,
 `lock`, `diagnostics` and `fullscreen`. The display replaces all controls with

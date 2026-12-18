@@ -14,6 +14,13 @@ class Module:
         return tuple(name for name in self.python if find_spec(name) is None)
 
 
+DECK_MODELS = {
+    "mini": ("Stream Deck Mini", 2, 3),
+    "standard": ("Stream Deck / MK.2", 3, 5),
+    "xl": ("Stream Deck XL", 4, 8),
+}
+
+
 MODULES = {
     "date": Module("date", packages=("tzdata",)),
     "clock": Module("clock", packages=("tzdata",)),
