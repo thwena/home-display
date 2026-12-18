@@ -3,7 +3,7 @@ from math import cos, sin, tau
 from time import monotonic
 
 from PySide6.QtCore import QLineF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -221,11 +221,13 @@ class Canvas(QWidget):
                     painter.setBrush(hand_colors[index])
                     painter.drawPath(self.analog_hand_shape(hand_style, radius * length, radius * width))
                 painter.restore()
+            hub = max(1.5, radius * (.035 if classic else .05))
+            painter.setPen(Qt.PenStyle.NoPen)
+            hub_color = hand_colors[0]
             if classic:
-                hub = radius * .035
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(hand_colors[2] if len(hands) == 3 else color)
-                painter.drawEllipse(QRectF(-hub, -hub, hub * 2, hub * 2))
+                hub_color = hand_colors[2] if len(hands) == 3 else color
+            painter.setBrush(hub_color)
+            painter.drawEllipse(QRectF(-hub, -hub, hub * 2, hub * 2))
         finally:
             painter.restore()
         if date:
@@ -417,6 +419,8 @@ class Window(QWidget):
 
 def run(display, registry, video, options, gap=8, verify=None, bridge=None, controls=None, output=None):
     app = QApplication([])
+    if options.fullscreen and not options.demo:
+        app.setOverrideCursor(QCursor(Qt.CursorShape.BlankCursor))
     window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini" or options.usb_deck, verify, controls)
     deck = None
     if options.usb_deck:
