@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 
 def validate(settings):
-    for key in ("foreground", "background"):
+    for key in ("foreground", "background", "hour_color", "minute_color", "second_color"):
         if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", settings[key]):
             raise ValueError("Colors must use six hexadecimal digits")
     for key, minimum, maximum in (("brightness", 0, 1), ("size", 10, 2000)):
@@ -26,6 +26,8 @@ def validate(settings):
         value = settings["size_percent"]
         if type(value) not in (int, float) or not isfinite(value) or not 1 <= value <= 100:
             raise ValueError("Clock size_percent must be between 1 and 100")
+    if settings.get("hand_style", "bars") not in ("bars", "spade", "diamond"):
+        raise ValueError("Unknown analog clock hand style")
     if settings.get("face", "ticks") not in ("ticks", "numbers", "railway", "minimal", "classic"):
         raise ValueError("Unknown analog clock face")
     if settings.get("style", "digital") not in ("digital", "analog"):

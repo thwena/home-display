@@ -65,6 +65,10 @@ pages:
       settings:
         style: analog
         face: classic
+        hand_style: spade          # bars (default), spade, or diamond
+        hour_color: "#ffffff"      # Optional hour hand override
+        minute_color: "#dddddd"    # Optional minute hand override
+        second_color: "#e54747"    # Optional second hand override
         size_percent: 100
         seconds: true
         date: false

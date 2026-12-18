@@ -3,7 +3,7 @@ from math import cos, sin, tau
 from time import monotonic
 
 from PySide6.QtCore import QLineF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -182,22 +182,33 @@ class Canvas(QWidget):
                     painter.rotate(360 / marks)
             lengths = (.49, .72, .79) if classic else (.5, .72, .84)
             widths = (.075, .045, .018) if classic else (.045, .028, .012)
-            accent = self.color("#e54747", settings)
+            hand_style = settings.get("hand_style", "bars")
+            foreground = settings.get("foreground", TEXT)
+            hand_colors = (
+                self.color(settings.get("hour_color", foreground), settings),
+                self.color(settings.get("minute_color", foreground), settings),
+                self.color(settings.get("second_color", "#e54747" if classic else foreground), settings),
+            )
             for index, (angle, length, width) in enumerate(zip(hands, lengths, widths)):
                 painter.save()
                 painter.rotate(angle)
                 second = classic and index == 2
-                pen = QPen(accent if second else color, max(1, radius * width))
-                if classic:
-                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                painter.setPen(pen)
-                tail = radius * .12 if second else 0
-                painter.drawLine(QLineF(0, tail, 0, -radius * length))
+                if index == 2 or hand_style == "bars":
+                    pen = QPen(hand_colors[index], max(1, radius * width))
+                    if classic:
+                        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    painter.setPen(pen)
+                    tail = radius * .12 if second else 0
+                    painter.drawLine(QLineF(0, tail, 0, -radius * length))
+                else:
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(hand_colors[index])
+                    painter.drawPath(self.analog_hand_shape(hand_style, radius * length, radius * width))
                 painter.restore()
             if classic:
                 hub = radius * .035
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(accent if len(hands) == 3 else color)
+                painter.setBrush(hand_colors[2] if len(hands) == 3 else color)
                 painter.drawEllipse(QRectF(-hub, -hub, hub * 2, hub * 2))
         finally:
             painter.restore()
@@ -205,6 +216,23 @@ class Canvas(QWidget):
             caption = QRectF(rect.x(), rect.y() + face_height, rect.width(), rect.height() - face_height)
             text_settings = {key: item for key, item in settings.items() if key != "background"}
             self.styled_text(caption, date, text_settings, size=rect.height() * .08)
+
+    @staticmethod
+    def analog_hand_shape(style, length, width):
+        path = QPainterPath()
+        if style == "diamond":
+            path.moveTo(0, 0)
+            path.lineTo(-width, -length * .38)
+            path.lineTo(0, -length)
+            path.lineTo(width, -length * .38)
+        else:
+            path.moveTo(-width * .3, 0)
+            path.lineTo(-width * .3, -length * .57)
+            path.cubicTo(-width * 1.6, -length * .65, -width, -length * .73, 0, -length)
+            path.cubicTo(width, -length * .73, width * 1.6, -length * .65, width * .3, -length * .57)
+            path.lineTo(width * .3, 0)
+        path.closeSubpath()
+        return path
 
     def countdown(self, rect, tile):
         timer = self.display.content.timers.get(tile.id)

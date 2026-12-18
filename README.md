@@ -274,3 +274,8 @@ settings:
 Analog faces are `ticks` (default), `numbers` (1–12), `railway` (minute
 marks), `minimal` (four marks without an outer ring), and `classic`
 (numerals, minute marks, rounded hands, and a red second hand).
+
+Analog hour and minute hands accept `hand_style: bars` (default), `spade`,
+or `diamond`. The optional thin second hand keeps its shape. Set
+`hour_color`, `minute_color`, and `second_color` independently with six-digit
+hex colors, or leave them unset to use the face defaults.

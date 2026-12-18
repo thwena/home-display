@@ -131,6 +131,7 @@ function renderClockSettings() {
 
   select("style", "Style", [["digital","Digital"],["analog","Analog"]], "digital");
   if (analog) {
+    select("hand_style", "Hands", [["bars","Bars"],["spade","Spade"],["diamond","Diamond"]], "bars");
     select("face", "Face", [["ticks","Ticks"],["numbers","Numbers"],["railway","Railway"],["minimal","Minimal"],["classic","Classic"]], "ticks");
   } else {
     select("format", "Time format", [[12,"12-hour"],[24,"24-hour"]], 24, Number);
@@ -144,6 +145,12 @@ function renderClockSettings() {
         input => input.value === "" ? undefined : input.valueAsNumber);
   color("foreground", "Clock color", "#f2f5f8");
   color("background", "Background", "#10141c");
+  if (analog) {
+    color("hour_color", "Hour hand", settings.foreground ?? "#f2f5f8");
+    color("minute_color", "Minute hand", settings.foreground ?? "#f2f5f8");
+    color("second_color", "Second hand",
+          settings.face === "classic" ? "#e54747" : settings.foreground ?? "#f2f5f8");
+  }
   toggle("seconds", "Seconds", false);
   toggle("date", "Date", true);
 }
