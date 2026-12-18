@@ -159,12 +159,12 @@ class Canvas(QWidget):
                 painter.setPen(color)
                 font = QFont(settings["font"]) if settings.get("font") else QFont()
                 font.setBold(classic)
-                font.setPixelSize(max(1, round(radius * .18)))
+                font.setPixelSize(max(1, round(radius * .145)))
                 painter.setFont(font)
                 label_size = radius * .32
                 for hour in range(1, 13):
                     angle = hour * tau / 12
-                    x = sin(angle) * radius * .78
+                    x = sin(angle) * radius * .72
                     y = -cos(angle) * radius * .78
                     painter.drawText(QRectF(x - label_size / 2, y - label_size / 2,
                                             label_size, label_size), CENTER, str(hour))
