@@ -81,7 +81,12 @@ In **Layouts**, select a page or create one with **New page**. Choose a type
 and click **Add widget**. The first widget fills an empty page. Additional
 widgets use free space or ask before arranging the page into a grid.
 Select a widget on the board or in the list to edit, rename, duplicate or
-delete it. Renaming changes the label and keeps the control ID stable.
+delete it. **Rename label** keeps the control ID stable.
+**Change ID** sets a case-sensitive ID unique across all pages (1–120
+characters). The editor trims outer whitespace and updates matching
+countdown and announcement buttons. Update external API clients separately.
+Older layouts with shared IDs can open for repair. Rename duplicates before
+saving. A shared control keeps targeting the remaining original ID.
 Camera widgets require an enabled camera module and configured sources.
 
 Use **Set as startup** to change the default page. The lock page remains

@@ -304,7 +304,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             if display.locked or display.sleeping:
                 raise HTTPException(423, "Display locked")
             document = config_path.read_bytes()
-            parse(document)
+            parse(document, allow_legacy_ids=True)
             return {"layout": yaml.safe_load(document), "yaml": document.decode(),
                     "revision": sha256(document).hexdigest()}
 
@@ -325,7 +325,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
                 return {"layout": yaml.safe_load(document)}
             if operation == "format":
                 document = yaml.safe_dump(body["layout"], sort_keys=False)
-                parse(document)
+                parse(document, allow_legacy_ids=True)
                 return {"yaml": document}
         except (KeyError, TypeError, ValueError):
             raise HTTPException(400, "Invalid layout document") from None

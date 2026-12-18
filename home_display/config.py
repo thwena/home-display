@@ -24,7 +24,7 @@ class Config:
     output: Output
 
 
-def parse(document):
+def parse(document, *, allow_legacy_ids=False):
     import yaml
 
     try:
@@ -45,6 +45,7 @@ def parse(document):
         if set(disabled) - MODULES.keys():
             raise ValueError("Invalid disabled module")
         pages = {}
+        widget_ids = set()
         for name, definitions in raw["pages"].items():
             if not isinstance(name, str) or not name or not isinstance(definitions, list):
                 raise ValueError("Invalid page")
@@ -71,6 +72,12 @@ def parse(document):
                         validate_appearance({"foreground": warning["color"]})
                     if tile.settings.get("on_expiry", "zero") not in {"zero", "hide"}:
                         raise ValueError("Invalid expiry behavior")
+                if not allow_legacy_ids and (
+                    tile.id in widget_ids or tile.id != tile.id.strip() or len(tile.id) > 120
+                    or any(ord(ch) < 32 or ord(ch) == 127 for ch in tile.id)
+                ):
+                    raise ValueError("Invalid or duplicate widget ID")
+                widget_ids.add(tile.id)
                 tiles.append(tile)
             if len({tile.id for tile in tiles}) != len(tiles):
                 raise ValueError("Duplicate widget ID within page")
@@ -131,8 +138,8 @@ def parse(document):
         raise ValueError("Invalid Home Display configuration") from None
 
 
-def load(path):
-    return parse(Path(path).read_text())
+def load(path, *, allow_legacy_ids=False):
+    return parse(Path(path).read_text(), allow_legacy_ids=allow_legacy_ids)
 
 
 def atomic_write(path, contents):

@@ -49,7 +49,15 @@ setImmediate(async()=>{
   name="Local";click("rename-page");
   assert.equal(documentData.controls.main[0].target,name);
   assert.equal(documentData.pages.countdown[0].settings.return_layout,name);
-  go("countdown");click("delete-widget");assert.equal(current().length,1);
+  go("countdown");
+  name="local-time";click("change-id");assert.equal(current()[0].id,"main-timer");
+  assert.match(message.textContent,/Local/);
+  name="   ";click("change-id");assert.equal(current()[0].id,"main-timer");
+  name="  Kitchen timer  ";click("change-id");assert.equal(current()[0].id,"Kitchen timer");
+  assert.equal(controls()[2].target,"Kitchen timer");
+  assert.equal(controls()[1].target,"countdown");
+  click("undo");assert.equal(controls()[2].target,"main-timer");click("redo");
+  click("delete-widget");assert.equal(current().length,1);
   name="Lobby";click("new-page");get("#kind").value="clock";click("add-widget");
   allow=false;click("copy-widget");assert.equal(current().length,1);
   allow=true;click("copy-widget");assert.deepEqual(current()[0].rect,[0,0,.5,1]);
@@ -61,7 +69,9 @@ setImmediate(async()=>{
   click("delete-widget");get("#kind").value="text";click("add-widget");
   assert.deepEqual(current()[1].rect,[0,0,.5,.5]);
   await click("save");assert.equal(disk.default,"Lobby");
-  disk=layouts[1];await load();go("clock");
+  disk=layouts[1];disk.pages.focus[0].id="left";await load();
+  assert.ok(get("#save").disabled);go("focus");name="zoom";click("change-id");
+  assert.ok(!get("#save").disabled);go("clock");
   assert.ok(get("#delete-widget").disabled && get("#default-page").disabled);
   assert.ok(!available("camera") && !available("diagnostics"));
   go("overview");get("#kind").value="camera";click("add-widget");

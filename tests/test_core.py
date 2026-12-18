@@ -109,6 +109,19 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(load_credentials(secret)["camera"], ["user", "pass"])
 
     @unittest.skipUnless(importlib.util.find_spec("yaml"), "PyYAML unavailable")
+    def test_widget_ids_across_pages(self):
+        from home_display.config import parse
+        document = Path("examples/display.yaml").read_text()
+        duplicate = document.replace("id: focus-camera", "id: left")
+        parse(duplicate, allow_legacy_ids=True)
+        with self.assertRaises(ValueError):
+            parse(duplicate)
+        for bad in (" ", " extra", "x"*121):
+            with self.assertRaises(ValueError):
+                parse(document.replace("id: focus-camera", f"id: '{bad}'"))
+        parse(document.replace("id: focus-camera", "id: 'Kitchen timer 1'"))
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "PyYAML unavailable")
     def test_invalid_edit_keeps_config_and_backup(self):
         document = Path("examples/display.yaml").read_text()
         with tempfile.TemporaryDirectory() as path:

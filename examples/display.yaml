@@ -17,7 +17,7 @@ pages:
     - {id: left, kind: camera, source: camera_a, label: Camera A, rect: [0, 0, 0.5, 1]}
     - {id: right, kind: camera, source: camera_b, label: Camera B, rect: [0.5, 0, 0.5, 1]}
   focus:
-    - {id: left, kind: camera, source: camera_a, label: Camera A, rect: [0, 0, 1, 1]}
+    - {id: focus-camera, kind: camera, source: camera_a, label: Camera A, rect: [0, 0, 1, 1]}
 controls:
   main:
     - {label: Overview, action: select, target: overview}

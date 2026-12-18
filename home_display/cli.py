@@ -174,7 +174,7 @@ def execute(opts):
         from .video import VideoSlot
         if opts.config is None:
             raise ValueError("Specify --config or --demo")
-        cfg = load(opts.config)
+        cfg = load(opts.config, allow_legacy_ids=True)
         controls = cfg.controls
         registry, display, gap = builtins(cfg.disabled), cfg.display, cfg.gap
         video = VideoSlot()

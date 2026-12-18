@@ -34,7 +34,7 @@ select,input{max-width:100%}
 @media(max-width:600px){body{padding:0 .45rem}button,select,input{margin:.16rem;font-size:.9rem}}
 </style>
 <body><a href="/">Home Display</a><h1>Layouts</h1>
-<p id="message" aria-live="polite"></p>
+<p id="message" aria-live="polite"></p><p id="id-error" role="alert"></p>
 <main hidden>
 <div class="toolbar"><label>Page <select id="pages"></select></label>
 <button id="new-page">New page</button><button id="rename-page">Rename page</button>
@@ -45,7 +45,7 @@ select,input{max-width:100%}
 <button id="preset">Even grid</button></div>
 <div id="board" aria-label="Layout geometry preview"></div>
 <div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
-<button id="rename-widget">Rename widget</button><button id="copy-widget">Duplicate widget</button>
+<button id="rename-widget">Rename label</button><button id="change-id">Change ID</button><button id="copy-widget">Duplicate widget</button>
 <button id="delete-widget">Delete widget</button><span id="identity"></span></div>
 <div id="geometry"></div>
 <fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset>
@@ -179,6 +179,58 @@ function addWidget(original) {
 }
 get("#add-widget").onclick = () => addWidget();
 get("#copy-widget").onclick = () => addWidget(current()[selected]);
+function invalidId(id) {
+  return !id || id !== id.trim() || Array.from(id).length > 120 ||
+      Array.from(id).some(c => c.codePointAt(0) < 32 || c.codePointAt(0) === 127);
+}
+function idError(id, tile) {
+  if (invalidId(id))
+    return "Use a widget ID of 1–120 characters without outer whitespace or control characters.";
+  for (const [page, tiles] of Object.entries(documentData.pages)) {
+    if (tiles.some(other => other !== tile && other.id === id))
+      return "Widget ID “"+id+"” is already used on page “"+page+"”.";
+  }
+  return "";
+}
+function checkIds() {
+  const used = new Map();
+  let problem = "";
+  for (const [page, tiles] of Object.entries(documentData.pages)) {
+    for (const tile of tiles) {
+      if (used.has(tile.id)) {
+        problem = "Duplicate ID “"+tile.id+"” on pages “"+used.get(tile.id)+"” and “"+page+"”. Change one ID before saving.";
+        break;
+      }
+      used.set(tile.id,page);
+      if (invalidId(tile.id)) {
+        problem = "Invalid widget ID on page “"+page+"”. Select the widget and choose Change ID.";
+        break;
+      }
+    }
+    if (problem) break;
+  }
+  get("#id-error").textContent = problem;
+  get("#save").disabled = !!problem;
+  return !problem;
+}
+get("#change-id").onclick = () => {
+  const tile = current()[selected], old = tile.id;
+  const id = prompt("New widget ID (update any external automations using the old ID)",old)?.trim();
+  if (id === undefined || id === old) return;
+  const error = idError(id,tile);
+  if (error) return report(Error(error));
+  checkpoint();
+  tile.id = id;
+  // Leave shared legacy targets pointing to the remaining widget.
+  const prefix = {text:"announcement.",countdown:"countdown."}[tile.kind];
+  if (prefix && !allTiles().some(t => t.kind === tile.kind && t.id === old)) {
+    for (const button of controls()) {
+      if (button.action.startsWith(prefix) && button.target === old) button.target = id;
+    }
+  }
+  finish(pages.value,selected);
+  message.textContent = "ID changed to “"+id+"”. Update external automations using “"+old+"” after saving.";
+};
 get("#rename-widget").onclick = () => {
   const tile = current()[selected], name = prompt("Widget label (ID stays unchanged)",tile.label || tile.id);
   if (name === null) return;
@@ -192,6 +244,7 @@ get("#delete-widget").onclick = () => {
 };
 get("#widgets").onchange = event => { selected = Number(event.target.value); draw(); };
 function toolbar() {
+  checkIds();
   const lock = pages.value === documentData.lock_page, startup = pages.value === documentData.default;
   get("#delete-page").disabled = lock || startup;
   get("#default-page").disabled = lock || startup;
@@ -206,7 +259,7 @@ function toolbar() {
   widgets.replaceChildren(...current().map((t,i) => new Option(t.label || t.id,i)));
   widgets.selectedIndex = selected;
   get("#selection").style.display = tile ? "flex" : "none";
-  get("#identity").textContent = tile ? tile.id : "";
+  get("#identity").textContent = tile ? "ID: "+tile.id : "";
   get("#delete-widget").disabled = lock && current().length === 1;
   get("#copy-widget").disabled = !tile || !available(tile.kind);
   get("#undo").disabled = !undo.length; get("#redo").disabled = !redo.length;
@@ -417,6 +470,7 @@ get("#parse").onclick = async () => {
 };
 get("#discard").onclick = () => load().catch(report);
 get("#save").onclick = async () => {
+  if (!checkIds()) return;
   try {
     get("main").inert = true;
     await call("editor","PUT",{layout:documentData,revision});
