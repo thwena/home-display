@@ -25,7 +25,11 @@ def password_hash(value):
 
 def verify_hash(encoded, value):
     from argon2 import PasswordHasher
-    from argon2.exceptions import InvalidHashError, VerificationError
+    from argon2.exceptions import VerificationError
+    try:
+        from argon2.exceptions import InvalidHashError
+    except ImportError:
+        from argon2.exceptions import InvalidHash as InvalidHashError
     if len(value) > 512:
         return False
     try:
