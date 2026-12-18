@@ -1,8 +1,8 @@
 """One native Qt surface composites every visible widget."""
 from time import monotonic
 
-from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtCore import QLineF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -111,6 +111,37 @@ class Canvas(QWidget):
             self.styled_text(caption, date, text_settings, size=rect.height() * .08)
         else:
             self.styled_text(rect, value, text_settings)
+
+    def analog_clock(self, rect, parts, settings):
+        hands, date = parts
+        painter = self.painter
+        if "background" in settings:
+            painter.fillRect(rect, self.color(settings["background"], settings))
+        face_height = rect.height() * (.8 if date else 1)
+        diameter = min(rect.width(), face_height) * .9
+        radius = min(diameter, settings.get("size", diameter)) / 2
+        color = self.color(settings.get("foreground", TEXT), settings)
+        painter.save()
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.translate(rect.center().x(), rect.y() + face_height / 2)
+            painter.setPen(QPen(color, max(1, radius * .015)))
+            painter.drawEllipse(QRectF(-radius, -radius, radius * 2, radius * 2))
+            for hour in range(12):
+                painter.drawLine(QLineF(0, -radius * .83, 0, -radius * .93))
+                painter.rotate(30)
+            for angle, length, width in zip(hands, (.5, .72, .84), (.045, .028, .012)):
+                painter.save()
+                painter.rotate(angle)
+                painter.setPen(QPen(color, max(1, radius * width)))
+                painter.drawLine(QLineF(0, 0, 0, -radius * length))
+                painter.restore()
+        finally:
+            painter.restore()
+        if date:
+            caption = QRectF(rect.x(), rect.y() + face_height, rect.width(), rect.height() - face_height)
+            text_settings = {key: item for key, item in settings.items() if key != "background"}
+            self.styled_text(caption, date, text_settings, size=rect.height() * .08)
 
     def countdown(self, rect, tile):
         timer = self.display.content.timers.get(tile.id)

@@ -22,6 +22,8 @@ def validate(settings):
     for key in ("seconds", "date"):
         if key in settings and type(settings[key]) is not bool:
             raise ValueError("Expected a boolean")
+    if settings.get("style", "digital") not in ("digital", "analog"):
+        raise ValueError("Clock style must be digital or analog")
     if settings.get("format", 24) not in (12, 24):
         raise ValueError("Clock format must be 12 or 24")
     if "timezone" in settings:
@@ -31,9 +33,13 @@ def validate(settings):
             raise ValueError("Unknown timezone") from exc
 
 
-def formatted(settings, now=None):
+def local_time(settings, now=None):
     zone = ZoneInfo(settings["timezone"]) if "timezone" in settings else None
-    now = datetime.now(zone).astimezone(zone) if now is None else now.astimezone(zone)
+    return datetime.now(zone).astimezone(zone) if now is None else now.astimezone(zone)
+
+
+def formatted(settings, now=None):
+    now = local_time(settings, now)
     twelve = settings.get("format") == 12
     pattern = "%I:%M" if twelve else "%H:%M"
     pattern += ":%S" if settings.get("seconds") else ""
@@ -41,3 +47,11 @@ def formatted(settings, now=None):
     text = now.strftime(pattern)
     return (text.lstrip("0") if twelve else text,
             now.strftime("%A, %B %d") if settings.get("date", True) else "")
+
+
+def analog(settings, now=None):
+    now = local_time(settings, now)
+    hands = (now.hour * 30 + now.minute / 2, now.minute * 6 + now.second / 10)
+    if settings.get("seconds"):
+        hands += (now.second * 6,)
+    return hands, now.strftime("%A, %B %d") if settings.get("date", True) else ""

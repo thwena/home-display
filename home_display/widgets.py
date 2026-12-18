@@ -1,6 +1,6 @@
 """Built-in modules and their privacy metadata."""
 from dataclasses import dataclass
-from .modules.clock import formatted
+from .modules.clock import analog, formatted
 from typing import Callable
 
 
@@ -31,10 +31,18 @@ def render_camera(canvas, rect, tile):
     render(canvas, rect, tile)
 
 
+def draw_clock(canvas, rect, tile):
+    settings = tile.settings
+    if settings.get("style") == "analog":
+        canvas.analog_clock(rect, analog(settings), settings)
+    else:
+        canvas.clock(rect, formatted(settings), settings)
+
+
 def builtins(disabled=()):
     registry = Registry(disabled)
     registry.register("clock", Widget(
-        lambda canvas, rect, tile: canvas.clock(rect, formatted(tile.settings), tile.settings), public=True
+        draw_clock, public=True
     ))
     registry.register("camera", Widget(
         render_camera, uses_video=True

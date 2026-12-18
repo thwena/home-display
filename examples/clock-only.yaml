@@ -11,7 +11,8 @@ pages:
       rect: [0, 0, 1, 1]
       settings:
         timezone: America/Chicago
-        format: 24
+        style: digital  # Use analog for a clock face with hands.
+        format: 24    # Digital only.
         seconds: true
         date: false
         foreground: "#ff2222"
