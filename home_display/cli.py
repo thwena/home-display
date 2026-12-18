@@ -2,6 +2,7 @@
 import argparse
 import json
 from getpass import getpass
+from ipaddress import IPv4Address
 import os
 import sys
 import subprocess
@@ -22,6 +23,13 @@ def resolution(value):
         raise argparse.ArgumentTypeError("Use WIDTHxHEIGHT, at least 320x200") from None
 
 
+def management_lan_ip(value):
+    address = IPv4Address(value)
+    if address.is_unspecified or address.is_multicast:
+        raise ValueError("Expected a specific unicast IPv4 address")
+    return str(address)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="home-display")
     parser.add_argument("--demo", action="store_true")
@@ -35,6 +43,7 @@ def main(argv=None):
     parser.add_argument("--state-dir", type=Path, default=Path(os.environ.get(
         "XDG_STATE_HOME", Path.home() / ".local/state")) / "home-display")
     parser.add_argument("--management-port", type=int)
+    parser.add_argument("--management-lan-ip", type=management_lan_ip)
     parser.add_argument("--tls-cert")
     parser.add_argument("--tls-key")
     parser.add_argument("--oidc", type=Path)
@@ -76,7 +85,7 @@ def main(argv=None):
 
 def execute(opts):
     if opts.demo and (opts.command or opts.config or opts.credentials or opts.management_port
-                      or opts.tls_cert or opts.tls_key or opts.usb_deck or opts.oidc):
+                      or opts.management_lan_ip or opts.tls_cert or opts.tls_key or opts.usb_deck or opts.oidc):
         raise ValueError("Demo runs with isolated synthetic settings")
     if opts.command == "validate":
         load(opts.file)
@@ -203,7 +212,7 @@ def execute(opts):
                 oidc = OIDC(opts.oidc)
             app = create_app(display, video, bridge, Store(opts.state_dir),
                              config_path=opts.config, oidc=oidc, output_path=output_path)
-            server = start(app, opts.management_port, opts.tls_cert, opts.tls_key)
+            server = start(app, opts.management_port, opts.tls_cert, opts.tls_key, opts.management_lan_ip)
     from .renderer import run
     try:
         return run(display, registry, video, opts, gap, verify, bridge, controls, output)

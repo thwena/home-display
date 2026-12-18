@@ -6,6 +6,7 @@ from concurrent.futures import Future
 from hashlib import sha256
 from queue import Empty, Full, Queue
 import secrets
+import socket
 from threading import Thread
 from time import monotonic
 
@@ -376,14 +377,25 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
     return app
 
 
-def start(app, port, cert, key):
+def start(app, port, cert, key, lan_ip=None):
     import uvicorn
 
     config = uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False,
                             ssl_certfile=cert, ssl_keyfile=key)
     server = uvicorn.Server(config)
-    thread = Thread(target=server.run, daemon=True)
-    thread.start()
+    listeners = []
+    try:
+        for address in dict.fromkeys(("127.0.0.1", lan_ip or "127.0.0.1")):
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listeners.append(listener)
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((address, port))
+        thread = Thread(target=server.run, kwargs={"sockets": listeners}, daemon=True)
+        thread.start()
+    except (OSError, RuntimeError):
+        for listener in listeners:
+            listener.close()
+        raise
     return server
 
 
