@@ -83,6 +83,7 @@ const controls = () => Object.values(documentData.controls || {}).flat();
 const allTiles = () => Object.values(documentData.pages).flat();
 const moduleName = kind => kind === "text" ? "announcements" : kind;
 function available(kind) {
+  if (kind === "overlay") return pages.value !== documentData.lock_page && available("text");
   if (documentData.disabled_modules?.includes(moduleName(kind))) return false;
   if (pages.value === documentData.lock_page && ["camera","diagnostics"].includes(kind)) return false;
   return kind !== "camera" || (Object.keys(documentData.sources || {}).length &&
@@ -137,7 +138,9 @@ get("#delete-page").onclick = () => {
   if (controls().some(b => b.action === "select" && b.target === name) || referenced(current()) ||
       allTiles().some(t => !current().includes(t) && t.settings?.return_layout === name))
     return report(Error("Update controls or countdowns referencing this page or its widgets first."));
-  if (!confirm("Delete page “"+name+"” and its widgets?")) return;
+  const globalCount = current().filter(t => t.settings?.all_pages).length;
+  const warning = globalCount ? " This removes "+globalCount+" announcement(s) from all pages." : "";
+  if (!confirm("Delete page “"+name+"” and its widgets?"+warning)) return;
   checkpoint(); delete documentData.pages[name];
   finish(documentData.default,documentData.pages[documentData.default].length ? 0 : -1);
 };
@@ -161,15 +164,19 @@ function grid() {
   tiles.forEach((t,i) => {t.rect = [(i%cols)/cols,Math.floor(i/cols)/rows,1/cols,1/rows];});
 }
 function addWidget(original) {
-  const kind = original?.kind || get("#kind").value;
+  const overlay = !original && get("#kind").value === "overlay";
+  const kind = overlay ? "text" : original?.kind || get("#kind").value;
   if (!kind || !available(kind)) return;
   const tile = original ? copy(original) : {kind,settings:{}};
   tile.id = uniqueId(kind);
   if (original && tile.label) tile.label += " copy";
   if (!original && kind === "camera") tile.source = Object.keys(documentData.sources)[0];
   if (!original && kind === "countdown") tile.settings.duration = 300;
-  if (!original && kind === "text") tile.settings.text = "Announcement";
-  const rect = freeRect(tile.rect?.[2] ?? .5,tile.rect?.[3] ?? .5);
+  if (overlay) {
+    tile.settings = {all_pages:true,background:"#10141c"};
+    tile.rect = [.05,.05,.9,.2];
+  } else if (!original && kind === "text") tile.settings.text = "Announcement";
+  const rect = tile.settings?.all_pages ? [...tile.rect] : freeRect(tile.rect?.[2] ?? .5,tile.rect?.[3] ?? .5);
   if (!rect && !confirm("No free space. Reflow this page into an even grid?")) return;
   checkpoint();
   if (documentData.modules && !documentData.modules.includes(moduleName(kind))) documentData.modules.push(moduleName(kind));
@@ -250,7 +257,7 @@ function toolbar() {
   get("#default-page").disabled = lock || startup;
   get("#default-page").textContent = startup ? "Startup page" : lock ? "Lock page" : "Set as startup";
   const menu = get("#kind"), last = menu.value;
-  menu.replaceChildren(...Object.entries(kinds).map(([kind,name]) => {
+  menu.replaceChildren(...Object.entries({...kinds,overlay:"Announcement overlay (all unlocked pages)"}).map(([kind,name]) => {
     const option = new Option(name,kind); option.disabled = !available(kind); return option;
   }));
   menu.value = last && available(last) ? last : Object.keys(kinds).find(available) || "";
@@ -275,7 +282,7 @@ function render() {
     const [x,y,w,h] = tile.rect, item = document.createElement("div");
     item.className = index === selected ? "tile active" : "tile";
     Object.assign(item.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%",zIndex:tile.layer || 0});
-    item.textContent = tile.label || tile.id;
+    item.textContent = (tile.settings?.all_pages ? "All unlocked pages · " : "") + (tile.label || tile.id);
     const handle = document.createElement("span"); handle.className = "handle"; item.append(handle);
     item.onpointerdown = event => {
       selected = index; toolbar(); renderGeometry(); renderClockSettings();
@@ -427,8 +434,17 @@ function renderClockSettings() {
   if (tile.kind === "text" || tile.kind === "countdown") {
     const input = document.createElement("input");
     if (tile.kind === "text") {
-      input.maxLength = 4096; input.value = settings.text ?? "";
-      field("text","Text",input,el => el.value);
+      if (pages.value !== documentData.lock_page) {
+        toggle("all_pages","All unlocked pages",false);
+      }
+      if (settings.all_pages) {
+        const note = document.createElement("p");
+        note.textContent = "Hidden until triggered. Shows above every unlocked page until cleared or expired. Edit it here.";
+        fields.append(note);
+      } else {
+        input.maxLength = 4096; input.value = settings.text ?? "";
+        field("text","Text",input,el => el.value);
+      }
     } else {
       input.type = "number"; input.min = "0.001"; input.max = "86400"; input.step = "any";
       input.value = settings.duration ?? ""; input.required = true;

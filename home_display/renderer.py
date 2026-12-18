@@ -56,7 +56,11 @@ class Canvas(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.fillRect(self.rect(), QColor("#000000" if self.display.sleeping else BACKGROUND))
         try:
+            diagnostics = self.display.status()["diagnostics"] and self.registry.allows("diagnostics", False)
             for tile in self.display.visible(self.registry):
+                if diagnostics and tile.global_announcement:
+                    self.diagnostics(QRectF(16, 16, min(770, self.width() - 32), 115))
+                    diagnostics = False
                 x, y, width, height = tile.rect
                 gap_x = min(self.gap, width * self.width() / 4)
                 gap_y = min(self.gap, height * self.height() / 4)
@@ -72,7 +76,7 @@ class Canvas(QWidget):
                     self.text(rect, "Widget unavailable", 20)
                 finally:
                     painter.restore()
-            if self.display.status()["diagnostics"] and self.registry.allows("diagnostics", False):
+            if diagnostics:
                 self.diagnostics(QRectF(16, 16, min(770, self.width() - 32), 115))
         finally:
             self.painter = None

@@ -64,6 +64,11 @@ def parse(document, *, allow_legacy_ids=False):
                 if not isinstance(tile.settings, dict):
                     raise ValueError("Invalid widget settings")
                 validate_appearance(tile.settings)
+                if "all_pages" in tile.settings and (
+                    tile.kind != "text" or type(tile.settings["all_pages"]) is not bool
+                    or (tile.global_announcement and name == raw.get("lock_page"))
+                ):
+                    raise ValueError("Global announcements require an unlocked source page")
                 if tile.kind == "countdown":
                     if "duration" in tile.settings:
                         duration(tile.settings["duration"])
@@ -82,6 +87,12 @@ def parse(document, *, allow_legacy_ids=False):
             if len({tile.id for tile in tiles}) != len(tiles):
                 raise ValueError("Duplicate widget ID within page")
             pages[name] = tuple(tiles)
+        if allow_legacy_ids:
+            # Even a legacy layout must never share a global message ID with a lock widget.
+            from collections import Counter
+            counts = Counter(tile.id for tiles in pages.values() for tile in tiles)
+            if any(counts[t.id] > 1 for tiles in pages.values() for t in tiles if t.global_announcement):
+                raise ValueError("Global announcement ID must be unique")
         default, lock_page = raw["default"], raw.get("lock_page")
         if default == lock_page or default not in pages or lock_page is not None and lock_page not in pages:
             raise ValueError("Invalid default or lock page")

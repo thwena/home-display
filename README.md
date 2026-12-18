@@ -319,3 +319,21 @@ hex colors, or leave them unset to use the face defaults.
 Use `face: quarter-numbers` to replace the four quarter-hour marks with
 12, 3, 6, and 9. Use `face: quarter-diamonds` for elongated diamond marks
 at those same positions. Both retain the other eight hour ticks.
+
+### Announcements across pages
+
+Use **Announcement overlay (all unlocked pages)** to add a banner without rearranging the page. Alternatively, create one Announcement on a regular page. Set its ID and rectangle, then
+enable **All unlocked pages** (`settings.all_pages: true`). Manage it on
+that original page. Deleting the page also removes its announcements.
+The widget stays hidden, including its background, until a trigger arrives.
+Send this body to the authenticated `POST /v1/actions` endpoint:
+
+```json
+{"action":"announcement.show","target":"alert","text":"Doorbell","expires":15}
+```
+
+The message follows page changes without switching layouts. It draws above
+normal widgets and diagnostics. Layer orders simultaneous global messages.
+Locking or sleeping hides the overlay. An unexpired message can reappear
+after unlocking. Omit `expires` to keep it until `announcement.clear` is
+sent to the same target. Existing page-local announcements are unchanged.

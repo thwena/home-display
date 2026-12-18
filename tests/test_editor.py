@@ -80,6 +80,16 @@ setImmediate(async()=>{
   assert.equal(current()[2].source,"camera_a");
   disk=layouts[2];await load();get("#kind").value="countdown";click("add-widget");
   assert.ok(documentData.modules.includes("countdown"));
+  get("#kind").value="text";click("add-widget");
+  const scope=clockSettings.querySelector("div").children.find(f=>f.children?.[0]==="All unlocked pages").children[1];
+  scope.checked=true;scope.onchange();
+  assert.equal(current()[selected].settings.all_pages,true);
+  click("undo");assert.ok(!current()[selected].settings.all_pages);click("redo");
+  const before=JSON.stringify(current());
+  allow=false;get("#kind").value="overlay";click("add-widget");
+  assert.ok(current()[selected].settings.all_pages);
+  assert.equal(JSON.stringify(current().slice(0,-1)),before);
+  allow=true;click("undo");
   get("#kind").value="date";click("add-widget");
   assert.ok(documentData.modules.includes("date"));
   const fields=clockSettings.querySelector("div").children;
