@@ -49,10 +49,24 @@ setImmediate(async()=>{
   const click=id=>get("#"+id).onclick();
   const go=page=>{pages.value=page;pages.onchange();};
   assert.equal(get("#deck-controls").hidden,true);
-  for (const [model,keys] of [["mini",6],["standard",15],["xl",32]]) {
+  for (const [model,keys] of [["mini",6],["standard",15],["plus",8],["xl",32]]) {
     get("#deck-model").onchange({target:{value:model}});
     assert.equal(get("#deck-keys").children.length,keys);
   }
+  get("#deck-model").onchange({target:{value:"plus"}});
+  assert.equal(get("#deck-dials").hidden,false);
+  const dialFields = get("#deck-dials").children;
+  dialFields[1].children[1].value = "Layout";
+  const rightAction = dialFields[4].children[1];
+  rightAction.value = "select";
+  rightAction.onchange();
+  dialFields[5].children[1].value = "clock";
+  dialFields.at(-1).onclick();
+  assert.equal(documentData.deck_dials.main["1"].right.target,"clock");
+  get("#deck-model").onchange({target:{value:"mini"}});
+  assert.equal(documentData.deck_model,"plus");
+  click("undo");
+  assert.ok(!documentData.deck_dials);
   name="more";click("deck-new");
   assert.equal(documentData.controls.more[0].target,"main");
   click("undo");

@@ -128,26 +128,44 @@ def parse(document, *, allow_legacy_ids=False):
             raise ValueError("Invalid Stream Deck model")
         _, deck_rows, deck_columns = DECK_MODELS[deck_model] if deck_model else ("", 2, 3)
         controls = raw.get("controls", {})
+        deck_dials = raw.get("deck_dials", {})
+        if deck_dials and deck_model != "plus":
+            raise ValueError("Dial mappings require a Stream Deck +")
+        dial_actions = []
+        for name, dials in deck_dials.items():
+            if name not in controls or not isinstance(dials, dict):
+                raise ValueError("Invalid dial page")
+            for index, dial in dials.items():
+                if index not in ("1", "2", "3", "4") or not isinstance(dial, dict):
+                    raise ValueError("Invalid dial slot")
+                label = dial["label"]
+                if not isinstance(label, str) or not 1 <= len(label) <= 32:
+                    raise ValueError("Invalid dial label")
+                events = set(dial) - {"label"}
+                if not events or events - {"left", "right", "press"}:
+                    raise ValueError("Invalid dial events")
+                dial_actions.extend(dict(dial[event], label=label) for event in events)
         for name, buttons in controls.items():
             if not isinstance(name, str) or not name or not isinstance(buttons, list) or not 1 <= len(buttons) <= deck_rows * deck_columns:
                 raise ValueError("Invalid control page")
-            for button in buttons:
-                action = button["action"]
-                if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
-                        or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
-                                       "restore", *MODULES["countdown"].actions, *MODULES["announcements"].actions}
-                        or action == "select" and (button.get("target") not in pages or button["target"] == lock_page)
-                        or action == "page" and button.get("target") not in controls
-                        or "." in action and not any(
-                            tile.id == button.get("target")
-                            and tile.kind == ("countdown" if action.startswith("countdown.") else "text")
-                            for tiles in pages.values() for tile in tiles
-                        )):
-                    raise ValueError("Invalid button")
+        for button in [*dial_actions, *(button for buttons in controls.values() for button in buttons)]:
+            action = button["action"]
+            if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
+                    or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
+                                   "restore", *MODULES["countdown"].actions, *MODULES["announcements"].actions}
+                    or action == "select" and (button.get("target") not in pages or button["target"] == lock_page)
+                    or action == "page" and button.get("target") not in controls
+                    or "." in action and not any(
+                        tile.id == button.get("target")
+                        and tile.kind == ("countdown" if action.startswith("countdown.") else "text")
+                        for tiles in pages.values() for tile in tiles
+                    )):
+                raise ValueError("Invalid button")
         if controls and "main" not in controls:
             raise ValueError("Control pages require a main page")
         output = Output(**raw.get("output", {}))
-        return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model),
+        return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
+                              deck_dials=deck_dials),
                       sources, disabled, gap, delay, controls, output)
     except (AttributeError, KeyError, TypeError, ValueError, yaml.YAMLError):
         raise ValueError("Invalid Home Display configuration") from None

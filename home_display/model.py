@@ -46,6 +46,7 @@ class Display:
     privacy: bool = True
     enabled: frozenset = field(default_factory=frozenset)
     deck_model: str | None = None
+    deck_dials: dict = field(default_factory=dict)
     module_failures: dict = field(default_factory=dict)
     content: object = field(default_factory=lambda: Content())
 

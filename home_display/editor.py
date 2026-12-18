@@ -64,6 +64,7 @@ select,input{max-width:100%}
 <button id="deck-new">New button page</button><button id="deck-delete">Delete button page</button></div>
 <div id="deck-keys" aria-label="Stream Deck keys"></div>
 <div id="deck-fields"></div>
+<div id="deck-dials" hidden></div>
 </div>
 </details>
 <details><summary>YAML</summary><textarea id="yaml" aria-label="Layout YAML"></textarea>
@@ -96,7 +97,10 @@ function restore(from,to) {
   finish(state.page,state.index);
 }
 const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
-const controls = () => Object.values(documentData.controls || {}).flat();
+const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
+  ["left","right","press"].map(event => dial[event]).filter(Boolean));
+const controls = () => Object.values(documentData.controls || {}).flat()
+  .concat(Object.values(documentData.deck_dials || {}).flatMap(dialActions));
 const allTiles = () => Object.values(documentData.pages).flat();
 const moduleName = kind => kind === "text" ? "announcements" : kind;
 function available(kind) {
@@ -556,6 +560,7 @@ function renderDeck() {
   const names = Object.keys(controlsMap);
   if (!Object.hasOwn(controlsMap, deckPage)) deckPage = "main";
   const buttons = controlsMap[deckPage] || [];
+  renderDials(picker.value === "plus" && buttons.length > 0);
   deckKey = Math.min(deckKey, buttons.length, keyCount - 1);
   const pagePicker = get("#deck-pages");
   pagePicker.replaceChildren(...(names.length ? names : ["main"]).map(name => new Option(name, name)));
@@ -645,9 +650,86 @@ function renderDeck() {
     }
   }
 }
+let dialSlot = "1";
+function renderDials(visible) {
+  const panel = get("#deck-dials");
+  panel.hidden = !visible;
+  panel.replaceChildren();
+  if (!visible) return;
+  const dials = documentData.deck_dials?.[deckPage] || {};
+  const original = dials[dialSlot] || {};
+  function field(text, input) {
+    const label = document.createElement("label");
+    label.append(text, input);
+    panel.append(label);
+  }
+  const picker = document.createElement("select");
+  picker.replaceChildren(...["1","2","3","4"].map(slot =>
+    new Option("Dial "+slot+(dials[slot] ? " · "+dials[slot].label : ""),slot)));
+  picker.value = dialSlot;
+  picker.onchange = () => { dialSlot = picker.value; renderDials(true); };
+  field("Plus dials", picker);
+  const label = document.createElement("input");
+  label.value = original.label || "";
+  label.maxLength = 32;
+  field("Strip label", label);
+  const mappings = {};
+  for (const [event, title] of [["left","Turn left"],["right","Turn right"],["press","Press"]]) {
+    const action = document.createElement("select"), target = document.createElement("select");
+    action.replaceChildren(new Option("Unassigned",""), ...Object.entries(deckActions)
+      .filter(([value]) => deckTargets(value)?.length !== 0)
+      .map(([value, caption]) => new Option(caption,value)));
+    action.value = original[event]?.action || "";
+    field(title, action);
+    field(title+" target", target);
+    const update = () => {
+      const choices = deckTargets(action.value);
+      target.disabled = !choices;
+      target.replaceChildren(...(choices || []).map(value => new Option(value,value)));
+      if (action.value === original[event]?.action && choices?.includes(original[event].target)) {
+        target.value = original[event].target;
+      }
+    };
+    action.onchange = update;
+    update();
+    mappings[event] = {action,target};
+  }
+  const apply = document.createElement("button");
+  apply.textContent = "Apply dial";
+  apply.onclick = () => {
+    const dial = {label:label.value.trim()};
+    for (const [event, {action,target}] of Object.entries(mappings)) {
+      if (!action.value) continue;
+      const choices = deckTargets(action.value);
+      if (choices && !choices.includes(target.value)) return report(Error("Select a valid dial target."));
+      const assignment = original[event]?.action === action.value ? {...original[event]} : {};
+      assignment.action = action.value;
+      if (choices) assignment.target = target.value;
+      else delete assignment.target;
+      dial[event] = assignment;
+    }
+    if (Object.keys(dial).length > 1 && (!dial.label || dial.label.length > 32)) {
+      return report(Error("Enter a dial label of up to 32 characters."));
+    }
+    checkpoint();
+    if (Object.keys(dial).length > 1) {
+      if (!documentData.deck_dials) documentData.deck_dials = {};
+      documentData.deck_dials[deckPage] = {...dials, [dialSlot]:dial};
+    } else if (documentData.deck_dials?.[deckPage]) {
+      delete dials[dialSlot];
+      if (!Object.keys(dials).length) delete documentData.deck_dials[deckPage];
+    }
+    draw(); syncYaml();
+  };
+  panel.append(apply);
+}
 get("#deck-model").onchange = event => {
   const name = event.target.value;
   const model = deckModels[name];
+  if (name !== "plus" && Object.keys(documentData.deck_dials || {}).length) {
+    report(Error("Clear the Plus dial assignments before switching models."));
+    renderDeck(); return;
+  }
   const capacity = model ? model[1] * model[2] : 6;
   if (Object.values(documentData.controls || {}).some(buttons => buttons.length > capacity)) {
     report(Error("Remove keys that exceed this model’s capacity before switching."));
@@ -678,11 +760,14 @@ get("#deck-delete").onclick = () => {
   const map = documentData.controls;
   if (!map || !Object.hasOwn(map, deckPage) || (deckPage === "main" && Object.keys(map).length > 1)) return;
   if (Object.entries(map).some(([name, buttons]) => name !== deckPage &&
-      buttons.some(button => button.action === "page" && button.target === deckPage))) {
+      buttons.concat(dialActions(documentData.deck_dials?.[name]))
+        .some(button => button.action === "page" && button.target === deckPage))) {
     return report(Error("Update buttons that link to this page before deleting it."));
   }
   if (!confirm("Delete button page “"+deckPage+"”?")) return;
-  checkpoint(); delete map[deckPage]; deckPage = "main"; deckKey = 0; draw(); syncYaml();
+  checkpoint(); delete map[deckPage];
+  if (documentData.deck_dials) delete documentData.deck_dials[deckPage];
+  deckPage = "main"; deckKey = 0; draw(); syncYaml();
 };
 function draw() { toolbar(); render(); renderGeometry(); renderClockSettings(); renderDeck(); }
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));

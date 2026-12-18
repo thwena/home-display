@@ -29,6 +29,7 @@ class ConfigReload:
         self.display.lock()
         self.display.enabled = config.display.enabled
         self.display.deck_model = config.display.deck_model
+        self.display.deck_dials = config.display.deck_dials
         self.display.module_failures.clear()
         self.display.pages = config.display.pages
         self.display.default = config.display.default
