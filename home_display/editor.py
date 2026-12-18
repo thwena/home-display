@@ -96,7 +96,7 @@ function restore(from,to) {
   documentData = state.layout;
   finish(state.page,state.index);
 }
-const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
+const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean));
 const controls = () => Object.values(documentData.controls || {}).flat()
@@ -197,6 +197,7 @@ function addWidget(original) {
     tile.settings = {all_pages:true,background:"#10141c"};
     tile.rect = [.05,.05,.9,.2];
   } else if (!original && kind === "text") tile.settings.text = "Announcement";
+  if (!original && kind === "label") tile.settings.text = "Plain text";
   const rect = tile.settings?.all_pages ? [...tile.rect] : freeRect(tile.rect?.[2] ?? .5,tile.rect?.[3] ?? .5);
   if (!rect && !confirm("No free space. Reflow this page into an even grid?")) return;
   checkpoint();
@@ -452,10 +453,10 @@ function renderClockSettings() {
                 ["year_color","Year"],["separator_color","Separators"]]);
     return;
   }
-  if (tile.kind === "text" || tile.kind === "countdown") {
+  if (tile.kind === "text" || tile.kind === "label" || tile.kind === "countdown") {
     const input = document.createElement("input");
-    if (tile.kind === "text") {
-      if (pages.value !== documentData.lock_page) {
+    if (tile.kind === "text" || tile.kind === "label") {
+      if (tile.kind === "text" && pages.value !== documentData.lock_page) {
         toggle("all_pages","All unlocked pages",false);
       }
       if (settings.all_pages) {

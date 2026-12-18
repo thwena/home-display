@@ -23,6 +23,7 @@ DECK_MODELS = {
 
 
 MODULES = {
+    "label": Module("label"),
     "date": Module("date", packages=("tzdata",)),
     "clock": Module("clock", packages=("tzdata",)),
     "camera": Module("camera", ("gi",), (
