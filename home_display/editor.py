@@ -1,4 +1,8 @@
 """Browser editor for local layout documents."""
+import json
+
+from .modules import DECK_MODELS
+
 EDITOR = """<!doctype html>
 <html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Home Display layouts</title>
 <style>
@@ -54,10 +58,13 @@ select,input{max-width:100%}
 <div id="geometry"></div>
 <fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset>
 <details><summary>Stream Deck</summary>
+<div class="toolbar"><label>Physical model <select id="deck-model"></select></label></div>
+<div id="deck-controls" hidden>
 <div class="toolbar"><label>Button page <select id="deck-pages"></select></label>
 <button id="deck-new">New button page</button><button id="deck-delete">Delete button page</button></div>
 <div id="deck-keys" aria-label="Stream Deck keys"></div>
 <div id="deck-fields"></div>
+</div>
 </details>
 <details><summary>YAML</summary><textarea id="yaml" aria-label="Layout YAML"></textarea>
 <button id="parse">Use YAML</button></details>
@@ -515,6 +522,7 @@ function renderClockSettings() {
   toggle("date", "Date", true);
 }
 function selectFirstWidget() { selected = current().length ? 0 : -1; }
+const deckModels = __DECK_MODELS__;
 let deckPage = "main", deckKey = 0;
 const deckActions = {
   select:"Show layout", page:"Open button page", auto:"Auto", pin:"Pin layout",
@@ -534,18 +542,28 @@ function deckTargets(action) {
   return null;
 }
 function renderDeck() {
+  const picker = get("#deck-model");
+  picker.replaceChildren(new Option("Choose a model", ""),
+    ...Object.entries(deckModels).map(([key, [label]]) => new Option(label, key)));
+  picker.value = documentData.deck_model || "";
+  const model = deckModels[picker.value];
+  get("#deck-controls").hidden = !model;
+  if (!model) return;
+  const [, rows, columns] = model;
+  const keyCount = rows * columns;
+  get("#deck-keys").style.gridTemplateColumns = "repeat("+columns+",minmax(0,6rem))";
   const controlsMap = documentData.controls || {};
   const names = Object.keys(controlsMap);
   if (!Object.hasOwn(controlsMap, deckPage)) deckPage = "main";
   const buttons = controlsMap[deckPage] || [];
-  deckKey = Math.min(deckKey, buttons.length, 5);
+  deckKey = Math.min(deckKey, buttons.length, keyCount - 1);
   const pagePicker = get("#deck-pages");
   pagePicker.replaceChildren(...(names.length ? names : ["main"]).map(name => new Option(name, name)));
   pagePicker.value = deckPage;
   get("#deck-delete").disabled = !names.length || (deckPage === "main" && names.length > 1);
   const keys = get("#deck-keys");
   keys.replaceChildren();
-  for (let index = 0; index < 6; index++) {
+  for (let index = 0; index < keyCount; index++) {
     const key = document.createElement("button");
     key.type = "button";
     key.textContent = buttons[index]?.label || (index === buttons.length ? "Add key" : "Empty");
@@ -626,6 +644,19 @@ function renderDeck() {
     }
   }
 }
+get("#deck-model").onchange = event => {
+  const name = event.target.value;
+  const model = deckModels[name];
+  const capacity = model ? model[1] * model[2] : 6;
+  if (Object.values(documentData.controls || {}).some(buttons => buttons.length > capacity)) {
+    report(Error("Remove keys that exceed this model’s capacity before switching."));
+    renderDeck(); return;
+  }
+  checkpoint();
+  if (model) documentData.deck_model = name;
+  else delete documentData.deck_model;
+  deckKey = 0; draw(); syncYaml();
+};
 get("#deck-pages").onchange = event => { deckPage = event.target.value; deckKey = 0; renderDeck(); };
 get("#deck-new").onclick = () => {
   const name = prompt("Name for the new button page")?.trim();
@@ -702,4 +733,4 @@ get("#save").onclick = async () => {
   finally { get("main").inert = false; }
 };
 call("session").then(session => { csrf = session.csrf; return load(); }).catch(report);
-</script></body></html>"""
+</script></body></html>""".replace("__DECK_MODELS__", json.dumps(DECK_MODELS))

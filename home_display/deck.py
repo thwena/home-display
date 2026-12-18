@@ -3,6 +3,8 @@ from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
 from time import monotonic
 
+from .modules import DECK_MODELS
+
 
 class Keypad:
     def __init__(self, verifier, unlock, timeout=20, clock=monotonic):
@@ -43,7 +45,8 @@ class Keypad:
 
 
 class Deck:
-    def __init__(self):
+    def __init__(self, rows, columns):
+        self.layout = (rows, columns)
         self.halt = Event()
         self.input = Queue(32)
         self.lock = Lock()
@@ -67,7 +70,7 @@ class Deck:
             deck = None
             try:
                 deck = next((device for device in DeviceManager().enumerate()
-                             if device.is_visual() and device.key_count() >= 6), None)
+                             if device.is_visual() and tuple(device.key_layout()) == self.layout), None)
                 if deck is None:
                     self.halt.wait(2)
                     continue
@@ -130,7 +133,9 @@ def attach(window, verify):
     display = window.display
     keypad = Keypad(verify, lambda check: (display.unlock_local(check), window.refresh()))
     keypad.length = verify.record().get("length", 0)
-    deck = Deck()
+    _, rows, columns = DECK_MODELS[display.deck_model]
+    key_count = rows * columns
+    deck = Deck(rows, columns)
     clear = keypad.clear
     display.on_lock(clear)
 
@@ -138,7 +143,7 @@ def attach(window, verify):
         if display.locked:
             if keypad.length:
                 keypad.key(index, pressed, when)
-        elif pressed and index < len(window.actions) and index < 6:
+        elif pressed and index < min(len(window.actions), key_count):
             window.actions[index][1]()
 
     def deck_tick():
@@ -150,7 +155,7 @@ def attach(window, verify):
             else:
                 labels = ("PIN setup",)
         else:
-            labels = tuple(title for title, _ in window.actions[:6])
+            labels = tuple(title for title, _ in window.actions[:key_count])
         deck.set_labels(labels)
         deck.drain(deck_event)
 

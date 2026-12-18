@@ -460,14 +460,18 @@ def run(display, registry, video, options, gap=8, verify=None, bridge=None, cont
         app.setOverrideCursor(QCursor(Qt.CursorShape.BlankCursor))
     window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini", verify, controls)
     detach_deck = None
+    attached_model = None
 
     def sync_deck():
-        nonlocal detach_deck
+        nonlocal detach_deck, attached_model
         enabled = not options.demo and "streamdeck" in display.enabled
-        if not enabled and detach_deck is not None:
+        model = display.deck_model if enabled else None
+        if detach_deck is not None and model != attached_model:
             detach_deck()
             detach_deck = None
-        if enabled and detach_deck is None:
+        if enabled and model is None:
+            display.module_failures["streamdeck"] = "Select a physical Stream Deck model"
+        if model is not None and detach_deck is None:
             from .modules import MODULES
             if MODULES["streamdeck"].missing():
                 display.module_failures["streamdeck"] = "Install StreamDeck and Pillow"
@@ -475,6 +479,7 @@ def run(display, registry, video, options, gap=8, verify=None, bridge=None, cont
                 from .deck import attach
                 try:
                     detach_deck = attach(window, verify)
+                    attached_model = model
                 except (ImportError, OSError, RuntimeError, ValueError):
                     display.module_failures["streamdeck"] = "Stream Deck initialization failed"
         window.deck = detach_deck is not None or options.demo and options.streamdeck == "mini"

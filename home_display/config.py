@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from .model import Display, Tile
-from .modules import MODULES
+from .modules import DECK_MODELS, MODULES
 from .modules.clock import validate as validate_appearance
 from .modules.content import duration
 from .outputs import Output
@@ -123,9 +123,13 @@ def parse(document, *, allow_legacy_ids=False):
         gap, delay = float(raw.get("gap", 8)), float(raw.get("release_delay", 3))
         if not 0 <= gap <= 80 or not 0 <= delay <= 60:
             raise ValueError("Invalid display gap or stream release delay")
+        deck_model = raw.get("deck_model")
+        if deck_model is not None and deck_model not in DECK_MODELS:
+            raise ValueError("Invalid Stream Deck model")
+        _, deck_rows, deck_columns = DECK_MODELS[deck_model] if deck_model else ("", 2, 3)
         controls = raw.get("controls", {})
         for name, buttons in controls.items():
-            if not isinstance(name, str) or not name or not isinstance(buttons, list) or not 1 <= len(buttons) <= 6:
+            if not isinstance(name, str) or not name or not isinstance(buttons, list) or not 1 <= len(buttons) <= deck_rows * deck_columns:
                 raise ValueError("Invalid control page")
             for button in buttons:
                 action = button["action"]
@@ -143,7 +147,7 @@ def parse(document, *, allow_legacy_ids=False):
         if controls and "main" not in controls:
             raise ValueError("Control pages require a main page")
         output = Output(**raw.get("output", {}))
-        return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled),
+        return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model),
                       sources, disabled, gap, delay, controls, output)
     except (AttributeError, KeyError, TypeError, ValueError, yaml.YAMLError):
         raise ValueError("Invalid Home Display configuration") from None
