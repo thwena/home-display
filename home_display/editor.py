@@ -39,7 +39,7 @@ select,input{max-width:100%}
 #deck-keys{display:grid;grid-template-columns:repeat(3,minmax(0,6rem));gap:.4rem;margin:.5rem 0}
 #deck-keys button{aspect-ratio:1;margin:0;overflow-wrap:anywhere}
 #deck-keys button[aria-pressed=true]{border-color:#a5e7dc;background:#275d70}
-#deck-fields label{display:inline-block}
+#deck-fields label:not([hidden]){display:inline-block}
 </style>
 <body><a href="/">Home Display</a><h1>Layouts</h1>
 <p id="message" aria-live="polite"></p><p id="id-error" role="alert"></p>
@@ -591,6 +591,7 @@ function renderDeck() {
   function updateTargets() {
     const choices = deckTargets(action.value);
     targetLabel.hidden = choices === null;
+    target.disabled = choices === null;
     const previous = action.value === original?.action ? original.target : undefined;
     target.replaceChildren(...(choices || []).map(value => new Option(value, value)));
     if (choices?.includes(previous)) target.value = previous;
