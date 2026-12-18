@@ -5,6 +5,46 @@ import re
 from zoneinfo import ZoneInfo
 
 
+DATE_FORMAT = "dddd, MMMM D, YYYY"
+DATE_TOKEN = re.compile(r"dddd|ddd|MMMM|MMM|MM|M|DD|D|YYYY|YY")
+DATE_COLORS = ("weekday_color", "month_color", "day_color", "year_color", "separator_color")
+DIGITAL_COLORS = ("digital_hour_color", "digital_minute_color", "digital_second_color",
+                  "separator_color", "period_color")
+
+
+def date_parts(settings, now=None):
+    dt = local_time(settings, now)
+    pattern = settings.get("date_format", DATE_FORMAT)
+    values = {"dddd": dt.strftime("%A"), "ddd": dt.strftime("%a"),
+              "MMMM": dt.strftime("%B"), "MMM": dt.strftime("%b"),
+              "MM": f"{dt.month:02}", "M": str(dt.month), "DD": f"{dt.day:02}",
+              "D": str(dt.day), "YYYY": f"{dt.year:04}", "YY": f"{dt.year % 100:02}"}
+    keys = {"d": "weekday_color", "M": "month_color", "D": "day_color", "Y": "year_color"}
+    parts = []
+    start = 0
+    for match in DATE_TOKEN.finditer(pattern):
+        if match.start() > start:
+            parts.append((pattern[start:match.start()], "separator_color"))
+        token = match.group()
+        parts.append((values[token], keys[token[0]]))
+        start = match.end()
+    if start < len(pattern):
+        parts.append((pattern[start:], "separator_color"))
+    return parts
+
+
+def digital_parts(value):
+    digits, space, period = value.partition(" ")
+    parts = []
+    for index, number in enumerate(digits.split(":")):
+        if index:
+            parts.append((":", "separator_color"))
+        parts.append((number, DIGITAL_COLORS[index]))
+    if period:
+        parts.append((space + period, "period_color"))
+    return parts
+
+
 HANDS = ("hour", "minute", "second")
 
 
@@ -26,7 +66,12 @@ def validate(settings):
                 value = settings[key]
                 if type(value) not in (int, float) or not low <= value <= high:
                     raise ValueError(f"{key} must be between {low} and {high}")
-    for key in ("foreground", "background", "hour_color", "minute_color", "second_color"):
+    pattern = settings.get("date_format", DATE_FORMAT)
+    if (not isinstance(pattern, str) or len(pattern) > 80 or not DATE_TOKEN.search(pattern)
+            or re.search(r"[A-Za-z%\x00-\x1f]", DATE_TOKEN.sub("", pattern))):
+        raise ValueError("Invalid date format")
+    for key in ("foreground", "background", "hour_color", "minute_color", "second_color",
+                *DATE_COLORS, *DIGITAL_COLORS):
         if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", settings[key]):
             raise ValueError("Colors must use six hexadecimal digits")
     for key, minimum, maximum in (("brightness", 0, 1), ("size", 10, 2000)):

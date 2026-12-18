@@ -199,7 +199,7 @@ and the service account's state. Use `clock-and-countdown.yaml` for examples
 of local control buttons and expiration handling. For the private Homelab,
 pass the same module names and a pinned archive to the Ansible role.
 
-The config's `modules` list selects `clock`, `camera`, `streamdeck`,
+The config's `modules` list selects `clock`, `date`, `camera`, `streamdeck`,
 `countdown`, `announcements` and `diagnostics`. Legacy layouts infer modules
 from their widgets and stream settings. A legacy `lock_page` preserves locked
 startup. A clock-only layout can omit it. Layouts with camera widgets remain
@@ -271,6 +271,17 @@ duration in seconds. `announcement.clear` restores the configured text.
 `blank` and `restore` keep the process running and preserve camera privacy.
 
 ### Clock sizing and analog faces
+
+Use **Add widget → Date** for a standalone date. Choose a preset or type
+a pattern like `ddd, MMM D • YYYY` or `DD/MM/YYYY` in **Format**. The
+sample illustrates the pattern. The display uses its local time zone unless
+you set `timezone` in YAML. Weekdays use `dddd` or `ddd`, months use
+`MMMM`, `MMM`, `MM` or `M`, days use `DD` or `D`, and years use `YYYY` or `YY`.
+Each component and the separators can have their own color.
+
+Digital clocks support individual hour, minute, second, colon and AM/PM
+colors. **Use main color for all parts** clears color overrides for a date
+or digital clock. Analog hands retain their own settings.
 
 For analog clocks, adjust each hand independently in the layout editor.
 Length is 10–90% of the dial radius. Thickness is 25–200% of the original

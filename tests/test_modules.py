@@ -18,6 +18,27 @@ from home_display.widgets import builtins
 
 
 class ModulesTest(unittest.TestCase):
+    def test_date_and_digital_components(self):
+        from home_display.modules.clock import date_parts, digital_parts, validate
+        now = datetime(2026, 12, 4, 1, 2, 3, tzinfo=timezone.utc)
+        settings = {"timezone": "America/Chicago", "date_format": "ddd • MM/DD/YY"}
+        validate(settings)
+        self.assertEqual(date_parts(settings, now), [
+            ("Thu", "weekday_color"), (" • ", "separator_color"), ("12", "month_color"),
+            ("/", "separator_color"), ("03", "day_color"), ("/", "separator_color"), ("26", "year_color")])
+        settings.pop("date_format")
+        self.assertEqual("".join(t for t, _ in date_parts(settings, now)), "Thursday, December 3, 2026")
+        self.assertEqual(digital_parts("7:02:03 PM"), [
+            ("7", "digital_hour_color"), (":", "separator_color"), ("02", "digital_minute_color"),
+            (":", "separator_color"), ("03", "digital_second_color"), (" PM", "period_color")])
+        self.assertEqual(len(digital_parts("00:00")), 3)
+        for bad in ({"date_format": "yyyy"}, {"date_format": "-"}, {"date_format": "M"*78+"x"},
+                    {"digital_hour_color": "red"}, {"weekday_color": "#abc"}):
+            with self.assertRaises(ValueError):
+                validate(bad)
+        cfg = parse("version: 1\ndefault: main\npages: {main: [{id: today, kind: date, rect: [0,0,1,1]}]}")
+        self.assertEqual(cfg.display.visible(builtins(cfg.disabled))[0].kind, "date")
+
     def test_analog_hand_dimensions(self):
         from home_display.modules.clock import hand_dimensions, validate
         self.assertEqual(hand_dimensions({}), ((.5, .045), (.72, .028), (.84, .012)))

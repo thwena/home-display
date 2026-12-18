@@ -25,7 +25,9 @@ class Element {
   replaceChildren(...items){this.children=items;this.value=items[0]?.value ?? "";}
   append(...items){this.children.push(...items);}
   querySelector(id){return document.querySelector(id);}
-  reportValidity(){return true;}
+  setAttribute(k,v){this[k]=v;}
+  setCustomValidity(v){this.error=v;}
+  reportValidity(){return !this.error;}
 }
 const document = {createElement:()=>new Element(),querySelector:id=>{
   if (!elements.has(id)) elements.set(id,new Element());
@@ -78,6 +80,19 @@ setImmediate(async()=>{
   assert.equal(current()[2].source,"camera_a");
   disk=layouts[2];await load();get("#kind").value="countdown";click("add-widget");
   assert.ok(documentData.modules.includes("countdown"));
+  get("#kind").value="date";click("add-widget");
+  assert.ok(documentData.modules.includes("date"));
+  const fields=clockSettings.querySelector("div").children;
+  const format=fields.find(f=>f.children?.[0]==="Format").children[1];
+  format.value="YYYY-MM-DD";format.oninput();format.onchange();
+  assert.equal(current()[selected].settings.date_format,"YYYY-MM-DD");
+  const year=clockSettings.querySelector("div").children.find(f=>f.children?.[0]==="Year").children[1];
+  year.value="#112233";year.onchange();
+  assert.equal(current()[selected].settings.year_color,"#112233");
+  selected=0;draw();
+  const minutes=clockSettings.querySelector("div").children.find(f=>f.children?.[0]==="Minutes").children[1];
+  minutes.value="#8899aa";minutes.onchange();
+  assert.equal(current()[0].settings.digital_minute_color,"#8899aa");
   console.log(JSON.stringify(drafts));
 });
 """

@@ -2,7 +2,7 @@
 from math import cos, sin, tau
 from time import monotonic
 
-from PySide6.QtCore import QLineF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QLineF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 
 from .outputs import Output, OutputController
 from .metrics import Metrics
-from .modules.clock import hand_dimensions
+from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
 from .capabilities import apply_content
 
 BACKGROUND = "#10141c"
@@ -120,18 +120,46 @@ class Canvas(QWidget):
                   alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"),
                   minimum_size=1 if percent is not None else 10)
 
+    def part_text(self, rect, parts, settings):
+        if "background" in settings:
+            self.painter.fillRect(rect, self.color(settings["background"], settings))
+        font = QFont(settings["font"]) if settings.get("font") else QFont()
+        available = rect.width() * settings.get("size_percent", 100) / 100 * .98
+        low, high = 1, max(1, int(settings.get("size", rect.height() * 2)))
+        while low < high:
+            mid = (low + high + 1) // 2
+            font.setPixelSize(mid)
+            metrics = QFontMetricsF(font)
+            width = sum(metrics.horizontalAdvance(text) for text, _ in parts)
+            if width <= available and metrics.height() <= rect.height():
+                low = mid
+            else:
+                high = mid - 1
+        font.setPixelSize(low)
+        metrics = QFontMetricsF(font)
+        self.painter.setFont(font)
+        widths = [metrics.horizontalAdvance(text) for text, _ in parts]
+        offset = {"left": 0, "center": .5, "right": 1}[settings.get("alignment", "center")]
+        x = rect.x() + (rect.width() - sum(widths)) * offset
+        baseline = rect.center().y() + (metrics.ascent() - metrics.descent()) / 2
+        for (text, key), advance in zip(parts, widths):
+            self.painter.setPen(self.color(settings.get(key, settings.get("foreground", TEXT)), settings))
+            self.painter.drawText(QPointF(x, baseline), text)
+            x += advance
+
     def clock(self, rect, parts, settings):
         value, date = parts
         if "background" in settings:
             self.painter.fillRect(rect, self.color(settings["background"], settings))
         text_settings = {key: item for key, item in settings.items() if key != "background"}
-        if date:
-            body = QRectF(rect.x(), rect.y(), rect.width(), rect.height() * .8)
-            caption = QRectF(rect.x(), body.bottom(), rect.width(), rect.height() * .2)
-            self.styled_text(body, value, text_settings, fit_font="size" in settings or "size_percent" in settings)
-            self.styled_text(caption, date, text_settings, size=rect.height() * .08)
+        body = QRectF(rect.x(), rect.y(), rect.width(), rect.height() * .8) if date else rect
+        if any(key in settings for key in DIGITAL_COLORS):
+            self.part_text(body, digital_parts(value), text_settings)
         else:
-            self.styled_text(rect, value, text_settings, fit_font="size" in settings or "size_percent" in settings)
+            self.styled_text(body, value, text_settings, fit_font="size" in settings or "size_percent" in settings)
+        if date:
+            caption = QRectF(rect.x(), body.bottom(), rect.width(), rect.height() * .2)
+            self.styled_text(caption, date, text_settings, size=rect.height() * .08)
 
     def analog_clock(self, rect, parts, settings):
         hands, date = parts

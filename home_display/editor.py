@@ -78,7 +78,7 @@ function restore(from,to) {
   documentData = state.layout;
   finish(state.page,state.index);
 }
-const kinds = {clock:"Clock", countdown:"Countdown", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
+const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
 const controls = () => Object.values(documentData.controls || {}).flat();
 const allTiles = () => Object.values(documentData.pages).flat();
 const moduleName = kind => kind === "text" ? "announcements" : kind;
@@ -370,6 +370,60 @@ function renderClockSettings() {
     return;
   }
   if (tile.kind === "diagnostics") return;
+  function partColors(parts) {
+    for (const [key,title] of parts) color(key,title,settings.foreground ?? "#f2f5f8");
+    const reset = document.createElement("button");
+    reset.textContent = "Use main color for all parts";
+    reset.onclick = () => {
+      checkpoint();
+      for (const [key] of parts) delete settings[key];
+      tile.settings = settings; draw(); syncYaml();
+    };
+    fields.append(reset);
+  }
+  if (tile.kind === "date") {
+    const pattern = document.createElement("input"), preview = document.createElement("div");
+    const presets = ["dddd, MMMM D, YYYY","ddd, MMM D","MM/DD/YYYY","DD/MM/YYYY","YYYY-MM-DD","MMMM D","dddd"];
+    const formats = document.createElement("datalist");
+    formats.id = "date-presets";
+    for (const format of presets) formats.append(new Option(format,format));
+    fields.append(formats);
+    pattern.setAttribute("list",formats.id);
+    pattern.maxLength = 80;
+    pattern.value = settings.date_format ?? presets[0];
+    const sample = {dddd:"Thursday",ddd:"Thu",MMMM:"December",MMM:"Dec",M:"12",MM:"12",
+                    D:"3",DD:"03",YY:"26",YYYY:"2026"};
+    const colors = {d:"weekday_color",M:"month_color",D:"day_color",Y:"year_color"};
+    preview.style.cssText = "padding:.6rem;font-size:1.2rem;overflow-wrap:anywhere;white-space:pre-wrap";
+    preview.style.background = settings.background || "#10141c";
+    pattern.oninput = () => {
+      preview.replaceChildren();
+      const pieces = pattern.value.split(/(dddd|ddd|MMMM|MMM|MM|M|DD|D|YYYY|YY)/);
+      const valid = pieces.length > 1 && !pieces.some((v,i) => i%2===0 && /[a-z%]/i.test(v));
+      pattern.setCustomValidity(valid ? "" : "Use date tokens and separators.");
+      if (!valid) { preview.textContent = "Use the tokens listed below."; return; }
+      pieces.forEach((value,i) => {
+        const span = document.createElement("span");
+        span.textContent = i%2 ? sample[value] : value;
+        span.style.color = settings[i%2 ? colors[value[0]] : "separator_color"] ?? settings.foreground ?? "#f2f5f8";
+        preview.append(span);
+      });
+    };
+    field("date_format","Format",pattern,input => input.value);
+    const hint = document.createElement("p");
+    hint.textContent = "Weekday dddd / ddd • Month MMMM / MMM / MM / M • Day DD / D • Year YYYY / YY";
+    fields.append("Sample",preview,hint);
+    pattern.oninput();
+    const width = document.createElement("input");
+    width.type = "number"; width.min = 1; width.max = 100; width.step = "any";
+    width.value = settings.size_percent ?? 100;
+    field("size_percent","Width (%)",width,input => input.value ? input.valueAsNumber : undefined);
+    select("alignment","Align",[["left","Left"],["center","Center"],["right","Right"]],"center");
+    color("foreground","Main color","#f2f5f8"); color("background","Background","#10141c");
+    partColors([["weekday_color","Weekday"],["month_color","Month"],["day_color","Day"],
+                ["year_color","Year"],["separator_color","Separators"]]);
+    return;
+  }
   if (tile.kind === "text" || tile.kind === "countdown") {
     const input = document.createElement("input");
     if (tile.kind === "text") {
@@ -426,6 +480,10 @@ function renderClockSettings() {
     color("minute_color", "Minute hand", settings.foreground ?? "#f2f5f8");
     color("second_color", "Second hand",
           settings.face === "classic" ? "#e54747" : settings.foreground ?? "#f2f5f8");
+  }
+  if (!analog) {
+    partColors([["digital_hour_color","Hours"],["digital_minute_color","Minutes"],
+                ["digital_second_color","Seconds"],["separator_color","Colons"],["period_color","AM/PM"]]);
   }
   toggle("seconds", "Seconds", false);
   toggle("date", "Date", true);

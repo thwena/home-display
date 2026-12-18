@@ -1,6 +1,6 @@
 """Built-in modules and their privacy metadata."""
 from dataclasses import dataclass
-from .modules.clock import analog, formatted
+from .modules.clock import analog, date_parts, formatted
 from typing import Callable
 
 
@@ -41,6 +41,10 @@ def draw_clock(canvas, rect, tile):
 
 def builtins(disabled=()):
     registry = Registry(disabled)
+    registry.register("date", Widget(
+        lambda canvas, rect, tile: canvas.part_text(rect, date_parts(tile.settings), tile.settings),
+        public=True
+    ))
     registry.register("clock", Widget(
         draw_clock, public=True
     ))

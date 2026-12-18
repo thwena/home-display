@@ -15,6 +15,7 @@ class Module:
 
 
 MODULES = {
+    "date": Module("date", packages=("tzdata",)),
     "clock": Module("clock", packages=("tzdata",)),
     "camera": Module("camera", ("gi",), (
         "python3-gi", "gir1.2-gstreamer-1.0", "gir1.2-gst-plugins-base-1.0",
