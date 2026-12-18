@@ -2,7 +2,7 @@
 from time import monotonic
 
 from PySide6.QtCore import QLineF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -89,13 +89,26 @@ class Canvas(QWidget):
         return QColor.fromRgbF(color.redF() * brightness, color.greenF() * brightness,
                                color.blueF() * brightness)
 
-    def styled_text(self, rect, value, settings, *, size=None):
+    def styled_text(self, rect, value, settings, *, size=None, fit_font=False):
         if "background" in settings:
             self.painter.fillRect(rect, self.color(settings["background"], settings))
         alignment = {"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight,
                      "center": Qt.AlignmentFlag.AlignHCenter}[settings.get("alignment", "center")]
         limit = min(rect.height() * .7, rect.width() * 1.5 / max(2, len(value)))
         size = size if size is not None else settings.get("size", limit)
+        if fit_font:
+            font = QFont(settings["font"]) if settings.get("font") else QFont()
+            lower, upper = 10, max(10, round(size))
+            while lower < upper:
+                candidate = (lower + upper + 1) // 2
+                font.setPixelSize(candidate)
+                metrics = QFontMetricsF(font)
+                width = max(metrics.horizontalAdvance(value), metrics.boundingRect(value).width())
+                if width <= rect.width() and metrics.height() <= rect.height():
+                    lower = candidate
+                else:
+                    upper = candidate - 1
+            limit = lower
         self.text(rect, value, min(size, limit), self.color(settings.get("foreground", TEXT), settings),
                   alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"))
 
@@ -107,10 +120,10 @@ class Canvas(QWidget):
         if date:
             body = QRectF(rect.x(), rect.y(), rect.width(), rect.height() * .8)
             caption = QRectF(rect.x(), body.bottom(), rect.width(), rect.height() * .2)
-            self.styled_text(body, value, text_settings)
+            self.styled_text(body, value, text_settings, fit_font="size" in settings)
             self.styled_text(caption, date, text_settings, size=rect.height() * .08)
         else:
-            self.styled_text(rect, value, text_settings)
+            self.styled_text(rect, value, text_settings, fit_font="size" in settings)
 
     def analog_clock(self, rect, parts, settings):
         hands, date = parts
@@ -118,8 +131,8 @@ class Canvas(QWidget):
         if "background" in settings:
             painter.fillRect(rect, self.color(settings["background"], settings))
         face_height = rect.height() * (.8 if date else 1)
-        diameter = min(rect.width(), face_height) * .9
-        radius = min(diameter, settings.get("size", diameter)) / 2
+        diameter = min(rect.width(), face_height)
+        radius = min(diameter * .98, settings.get("size", diameter * .9)) / 2
         color = self.color(settings.get("foreground", TEXT), settings)
         painter.save()
         try:
