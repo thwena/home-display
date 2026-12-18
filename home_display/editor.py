@@ -59,6 +59,7 @@ select,input{max-width:100%}
 <fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset>
 <details><summary>Stream Deck</summary>
 <div class="toolbar"><label>Physical model <select id="deck-model"></select></label></div>
+<div class="toolbar"><label><input type="checkbox" id="deck-enabled">Enable physical Stream Deck</label></div>
 <div id="deck-controls" hidden>
 <div class="toolbar"><label>Button page <select id="deck-pages"></select></label>
 <button id="deck-new">New button page</button><button id="deck-delete">Delete button page</button></div>
@@ -551,6 +552,10 @@ function renderDeck() {
     ...Object.entries(deckModels).map(([key, [label]]) => new Option(label, key)));
   picker.value = documentData.deck_model || "";
   const model = deckModels[picker.value];
+  const enabled = get("#deck-enabled");
+  enabled.disabled = !model;
+  enabled.checked = Boolean(model && !documentData.disabled_modules?.includes("streamdeck") &&
+    (!documentData.modules || documentData.modules.includes("streamdeck")));
   get("#deck-controls").hidden = !model;
   if (!model) return;
   const [, rows, columns] = model;
@@ -736,9 +741,27 @@ get("#deck-model").onchange = event => {
     renderDeck(); return;
   }
   checkpoint();
-  if (model) documentData.deck_model = name;
-  else delete documentData.deck_model;
+  if (model) {
+    documentData.deck_model = name;
+    setDeckEnabled(true);
+  } else {
+    delete documentData.deck_model;
+    setDeckEnabled(false);
+  }
   deckKey = 0; draw(); syncYaml();
+};
+function setDeckEnabled(enabled) {
+  if (documentData.modules) {
+    documentData.modules = documentData.modules.filter(name => name !== "streamdeck");
+    if (enabled) documentData.modules.push("streamdeck");
+  }
+  const disabled = (documentData.disabled_modules || []).filter(name => name !== "streamdeck");
+  if (!enabled) disabled.push("streamdeck");
+  if (disabled.length) documentData.disabled_modules = disabled;
+  else delete documentData.disabled_modules;
+}
+get("#deck-enabled").onchange = event => {
+  checkpoint(); setDeckEnabled(event.target.checked); draw(); syncYaml();
 };
 get("#deck-pages").onchange = event => { deckPage = event.target.value; deckKey = 0; renderDeck(); };
 get("#deck-new").onclick = () => {

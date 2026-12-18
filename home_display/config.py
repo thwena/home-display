@@ -109,7 +109,8 @@ def parse(document, *, allow_legacy_ids=False):
         desired = raw.get("modules")
         if desired is None:
             desired = [name for name, module in MODULES.items() if module.widget in used or
-                       name == "camera" and sources or name == "diagnostics"]
+                       name == "camera" and sources or name == "diagnostics" or
+                       name == "streamdeck" and raw.get("deck_model")]
         if not isinstance(desired, list) or set(desired) - MODULES.keys():
             raise ValueError("Invalid enabled modules")
         enabled = frozenset(desired) - set(disabled)
