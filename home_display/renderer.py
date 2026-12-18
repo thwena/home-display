@@ -231,17 +231,24 @@ class Canvas(QWidget):
     @staticmethod
     def analog_hand_shape(style, length, width):
         path = QPainterPath()
+        stem = width * .18
+        path.moveTo(-stem, 0)
         if style == "diamond":
-            path.moveTo(0, 0)
-            path.lineTo(-width, -length * .38)
+            path.lineTo(-stem, -length * .23)
+            path.lineTo(-width * .48, -length * .42)
             path.lineTo(0, -length)
-            path.lineTo(width, -length * .38)
+            path.lineTo(width * .48, -length * .42)
+            path.lineTo(stem, -length * .23)
         else:
-            path.moveTo(-width * .3, 0)
-            path.lineTo(-width * .3, -length * .57)
-            path.cubicTo(-width * 1.6, -length * .65, -width, -length * .73, 0, -length)
-            path.cubicTo(width, -length * .73, width * 1.6, -length * .65, width * .3, -length * .57)
-            path.lineTo(width * .3, 0)
+            path.lineTo(-stem, -length * .67)
+            path.cubicTo(-width * .67, -length * .70, -width * .62, -length * .77,
+                         -width * .27, -length * .82)
+            path.cubicTo(-width * .12, -length * .85, -width * .13, -length * .93, 0, -length)
+            path.cubicTo(width * .13, -length * .93, width * .12, -length * .85,
+                         width * .27, -length * .82)
+            path.cubicTo(width * .62, -length * .77, width * .67, -length * .70,
+                         stem, -length * .67)
+        path.lineTo(stem, 0)
         path.closeSubpath()
         return path
 
