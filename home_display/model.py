@@ -135,12 +135,30 @@ class Display:
             tile for tile in sorted(self.pages[page], key=lambda tile: tile.layer)
             if not tile.global_announcement and registry.allows(tile.kind, self.locked)
         )
-        if (self.locked or page == self.lock_page or not self.content.messages
+        if (not self.content.messages
                 or not registry.allows("text", False)):
             return local
         overlays = (tile for name, tiles in self.pages.items() if name != self.lock_page
-                    for tile in tiles if tile.global_announcement and tile.id in self.content.messages)
+                    for tile in tiles if tile.global_announcement and tile.id in self.content.messages
+                    and (not self.locked or tile.settings.get("show_when_locked", False)))
         return local + tuple(sorted(overlays, key=lambda tile: tile.layer))
+
+    def announce_countdown_expiry(self, countdown_id):
+        if not {"countdown", "announcements"} <= self.enabled:
+            return
+        tiles = tuple(tile for name, page in self.pages.items() if name != self.lock_page for tile in page)
+        countdown = next((tile for tile in tiles if tile.kind == "countdown" and tile.id == countdown_id), None)
+        if countdown is None:
+            return
+        target = countdown.settings.get("expiry_announcement")
+        overlay = next((tile for tile in tiles if tile.global_announcement and tile.id == target
+                        and not tile.settings.get("show_when_locked")), None)
+        if overlay is not None:
+            self.content.action(
+                "announcement.show", overlay.id,
+                text=countdown.settings.get("expiry_text") or overlay.settings.get("text") or "Countdown complete",
+                expires=countdown.settings.get("expiry_seconds", 15),
+            )
 
     def status(self):
         active = None if self.locked or self.sleeping else self.active()

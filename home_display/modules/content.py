@@ -66,7 +66,7 @@ class Content:
         elif action == "countdown.stop":
             timer.deadline, timer.paused, timer.expired = None, None, False
 
-    def tick(self, on_expire):
+    def tick(self, on_expire, on_countdown_finished=None):
         now = self.clock()
         for target, (_, expires) in tuple(self.messages.items()):
             if expires is not None and expires <= now:
@@ -76,6 +76,8 @@ class Content:
                 timer.deadline, timer.expired = None, True
                 if timer.return_layout:
                     on_expire(target, timer.return_layout)
+                if on_countdown_finished is not None:
+                    on_countdown_finished(target)
 
     def text(self, target, fallback):
         return self.messages.get(target, (fallback, None))[0]

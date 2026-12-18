@@ -382,3 +382,17 @@ controls:
       then:
         - action: pin
 ```
+
+### Countdown expiry and lock-screen announcements
+
+In a Countdown widget, select an **Expiry announcement** that is configured
+for all unlocked pages. Optionally set the message and visibility duration.
+If no message is set, Home Display uses the target's configured text or
+`Countdown complete`. The default duration is 15 seconds. Any configured
+return layout still takes effect.
+
+Use **Announcement overlay (including lock screen)** when the triggered
+message may be seen while locked. It has the same API actions as other
+announcements, and it stays hidden until triggered. A sleeping display
+hides all announcements. Countdown expiry announcements use unlocked-only
+targets.

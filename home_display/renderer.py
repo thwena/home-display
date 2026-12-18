@@ -42,7 +42,7 @@ class Canvas(QWidget):
             if page in self.display.pages and page != self.display.lock_page:
                 self.display.requests.pop(f"countdown/{target}", None)
                 self.display.select(f"countdown/{target}", page)
-        self.display.content.tick(restore)
+        self.display.content.tick(restore, self.display.announce_countdown_expiry)
         visible = self.display.visible(self.registry)
         wanted = {self.video.key(tile) for tile in visible
                   if self.registry.modules[tile.kind].uses_video}
