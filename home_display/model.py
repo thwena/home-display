@@ -19,6 +19,10 @@ class Tile:
     layer: int = 0
     settings: dict = field(default_factory=dict)
 
+    @property
+    def global_announcement(self):
+        return self.kind == "text" and self.settings.get("all_pages", False)
+
 
 @dataclass(frozen=True)
 class Request:
@@ -120,10 +124,17 @@ class Display:
     def visible(self, registry):
         if self.sleeping:
             return ()
-        return tuple(
-            tile for tile in sorted(self.pages[self.page()], key=lambda tile: tile.layer)
-            if registry.allows(tile.kind, self.locked)
+        page = self.page()
+        local = tuple(
+            tile for tile in sorted(self.pages[page], key=lambda tile: tile.layer)
+            if not tile.global_announcement and registry.allows(tile.kind, self.locked)
         )
+        if (self.locked or page == self.lock_page or not self.content.messages
+                or not registry.allows("text", False)):
+            return local
+        overlays = (tile for name, tiles in self.pages.items() if name != self.lock_page
+                    for tile in tiles if tile.global_announcement and tile.id in self.content.messages)
+        return local + tuple(sorted(overlays, key=lambda tile: tile.layer))
 
     def status(self):
         active = None if self.locked or self.sleeping else self.active()

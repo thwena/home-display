@@ -18,6 +18,48 @@ from home_display.widgets import builtins
 
 
 class ModulesTest(unittest.TestCase):
+    def test_global_announcement_visibility(self):
+        document = """
+version: 1
+default: home
+lock_page: privacy
+pages:
+  privacy: [{id: private-clock, kind: clock, rect: [0,0,1,1]}]
+  home:
+    - {id: alert, kind: text, layer: -10, rect: [0,0,1,1], settings: {all_pages: true, text: Hidden}}
+    - {id: greeting, kind: text, rect: [0,0,1,1]}
+  other: [{id: today, kind: date, layer: 999, rect: [0,0,1,1]}]
+"""
+        cfg = parse(document)
+        display = cfg.display
+        now = [0]
+        display.content.clock = lambda: now[0]
+        def visible():
+            return [tile.id for tile in display.visible(builtins(cfg.disabled))]
+        display.unlock_local(lambda: True)
+        self.assertEqual(visible(), ["greeting"])
+        apply_content(display, "announcement.show", "alert", None, "Doorbell", 10)
+        self.assertEqual(visible(), ["greeting", "alert"])
+        display.select("test", "other")
+        self.assertEqual(visible(), ["today", "alert"])
+        display.lock()
+        self.assertEqual(visible(), ["private-clock"])
+        display.unlock_local(lambda: True)
+        self.assertEqual(visible(), ["today", "alert"])
+        display.sleeping = True
+        self.assertEqual(visible(), [])
+        display.sleeping = False
+        now[0] = 11
+        display.content.tick(lambda *_: None)
+        self.assertEqual(visible(), ["today"])
+        apply_content(display, "announcement.show", "alert", None, "Hello", None)
+        apply_content(display, "announcement.clear", "alert", None, None, None)
+        self.assertEqual(visible(), ["today"])
+        for invalid in (document.replace("true", "1"), document.replace("private-clock", "alert"),
+                        document.replace("lock_page: privacy", "lock_page: home").replace("default: home", "default: other")):
+            with self.assertRaises(ValueError):
+                parse(invalid, allow_legacy_ids=True)
+
     def test_date_and_digital_components(self):
         from home_display.modules.clock import date_parts, digital_parts, validate
         now = datetime(2026, 12, 4, 1, 2, 3, tzinfo=timezone.utc)
