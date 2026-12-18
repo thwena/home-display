@@ -251,3 +251,25 @@ Timers and announcements are transient and clear at process restart.
 Announcement actions accept `target`, `text`, and an optional `expires`
 duration in seconds. `announcement.clear` restores the configured text.
 `blank` and `restore` keep the process running and preserve camera privacy.
+
+### Clock sizing and analog faces
+
+Set `size_percent` from 1 to 100 inside a clock widget's `settings`.
+For a digital clock it targets the width, with a height limit to keep the
+text inside the box. For analog it targets the height available to the face,
+with a width limit to keep the face round and inside the box. An enabled
+date reserves space below the clock. At 100 the renderer leaves a small
+margin. Existing pixel-based `size` values still work when `size_percent`
+is omitted.
+
+```yaml
+settings:
+  style: analog
+  size_percent: 100
+  face: numbers
+  seconds: false
+  date: false
+```
+
+Analog faces are `ticks` (default), `numbers` (1–12), `railway` (minute
+marks), and `minimal` (four marks without an outer ring).

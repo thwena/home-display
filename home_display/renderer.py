@@ -1,4 +1,5 @@
 """One native Qt surface composites every visible widget."""
+from math import cos, sin, tau
 from time import monotonic
 
 from PySide6.QtCore import QLineF, QRectF, Qt, QTimer
@@ -76,10 +77,10 @@ class Canvas(QWidget):
             self.painter = None
             painter.end()
 
-    def text(self, rect, value, size, color=TEXT, alignment=CENTER, family=None):
+    def text(self, rect, value, size, color=TEXT, alignment=CENTER, family=None, minimum_size=10):
         self.painter.setPen(QColor(color))
         font = QFont(family) if family else QFont()
-        font.setPixelSize(max(10, round(size)))
+        font.setPixelSize(max(minimum_size, round(size)))
         self.painter.setFont(font)
         self.painter.drawText(rect, alignment, value)
 
@@ -96,7 +97,12 @@ class Canvas(QWidget):
                      "center": Qt.AlignmentFlag.AlignHCenter}[settings.get("alignment", "center")]
         limit = min(rect.height() * .7, rect.width() * 1.5 / max(2, len(value)))
         size = size if size is not None else settings.get("size", limit)
+        percent = settings.get("size_percent") if fit_font else None
         if fit_font:
+            width_limit = rect.width()
+            if percent is not None:
+                width_limit *= .98 * percent / 100
+                size = rect.height() * 2
             font = QFont(settings["font"]) if settings.get("font") else QFont()
             lower, upper = 10, max(10, round(size))
             while lower < upper:
@@ -104,13 +110,14 @@ class Canvas(QWidget):
                 font.setPixelSize(candidate)
                 metrics = QFontMetricsF(font)
                 width = max(metrics.horizontalAdvance(value), metrics.boundingRect(value).width())
-                if width <= rect.width() and metrics.height() <= rect.height():
+                if width <= width_limit and metrics.height() <= rect.height():
                     lower = candidate
                 else:
                     upper = candidate - 1
             limit = lower
         self.text(rect, value, min(size, limit), self.color(settings.get("foreground", TEXT), settings),
-                  alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"))
+                  alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"),
+                  minimum_size=1 if percent is not None else 10)
 
     def clock(self, rect, parts, settings):
         value, date = parts
@@ -120,10 +127,10 @@ class Canvas(QWidget):
         if date:
             body = QRectF(rect.x(), rect.y(), rect.width(), rect.height() * .8)
             caption = QRectF(rect.x(), body.bottom(), rect.width(), rect.height() * .2)
-            self.styled_text(body, value, text_settings, fit_font="size" in settings)
+            self.styled_text(body, value, text_settings, fit_font="size" in settings or "size_percent" in settings)
             self.styled_text(caption, date, text_settings, size=rect.height() * .08)
         else:
-            self.styled_text(rect, value, text_settings, fit_font="size" in settings)
+            self.styled_text(rect, value, text_settings, fit_font="size" in settings or "size_percent" in settings)
 
     def analog_clock(self, rect, parts, settings):
         hands, date = parts
@@ -132,17 +139,37 @@ class Canvas(QWidget):
             painter.fillRect(rect, self.color(settings["background"], settings))
         face_height = rect.height() * (.8 if date else 1)
         diameter = min(rect.width(), face_height)
-        radius = min(diameter * .98, settings.get("size", diameter * .9)) / 2
+        percent = settings.get("size_percent")
+        if percent is None:
+            radius = min(diameter * .98, settings.get("size", diameter * .9)) / 2
+        else:
+            radius = min(rect.width() * .98, face_height * .98 * percent / 100) / 2
+        face = settings.get("face", "ticks")
         color = self.color(settings.get("foreground", TEXT), settings)
         painter.save()
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.translate(rect.center().x(), rect.y() + face_height / 2)
             painter.setPen(QPen(color, max(1, radius * .015)))
-            painter.drawEllipse(QRectF(-radius, -radius, radius * 2, radius * 2))
-            for hour in range(12):
-                painter.drawLine(QLineF(0, -radius * .83, 0, -radius * .93))
-                painter.rotate(30)
+            if face != "minimal":
+                painter.drawEllipse(QRectF(-radius, -radius, radius * 2, radius * 2))
+            marks = {"ticks": 12, "numbers": 12, "railway": 60, "minimal": 4}[face]
+            if face == "numbers":
+                font = QFont(settings["font"]) if settings.get("font") else QFont()
+                font.setPixelSize(max(1, round(radius * .18)))
+                painter.setFont(font)
+                label_size = radius * .32
+                for hour in range(1, 13):
+                    angle = hour * tau / 12
+                    x = sin(angle) * radius * .78
+                    y = -cos(angle) * radius * .78
+                    painter.drawText(QRectF(x - label_size / 2, y - label_size / 2,
+                                            label_size, label_size), CENTER, str(hour))
+            else:
+                for mark in range(marks):
+                    inner = .83 if face != "railway" or mark % 5 == 0 else .89
+                    painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
+                    painter.rotate(360 / marks)
             for angle, length, width in zip(hands, (.5, .72, .84), (.045, .028, .012)):
                 painter.save()
                 painter.rotate(angle)

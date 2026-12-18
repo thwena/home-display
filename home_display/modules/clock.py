@@ -22,6 +22,12 @@ def validate(settings):
     for key in ("seconds", "date"):
         if key in settings and type(settings[key]) is not bool:
             raise ValueError("Expected a boolean")
+    if "size_percent" in settings:
+        value = settings["size_percent"]
+        if type(value) not in (int, float) or not isfinite(value) or not 1 <= value <= 100:
+            raise ValueError("Clock size_percent must be between 1 and 100")
+    if settings.get("face", "ticks") not in ("ticks", "numbers", "railway", "minimal"):
+        raise ValueError("Unknown analog clock face")
     if settings.get("style", "digital") not in ("digital", "analog"):
         raise ValueError("Clock style must be digital or analog")
     if settings.get("format", 24) not in (12, 24):
