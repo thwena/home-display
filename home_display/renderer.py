@@ -180,14 +180,19 @@ class Canvas(QWidget):
                     else:
                         painter.setPen(QPen(color, max(1, radius * .015)))
                     inner = .92 if minor and classic else .89 if minor else .85 if classic else .83
-                    if face == "quarter-diamonds" and mark % 3 == 0:
-                        diamond = QPainterPath()
-                        diamond.moveTo(0, -radius * .97)
-                        diamond.lineTo(radius * .028, -radius * .84)
-                        diamond.lineTo(0, -radius * .71)
-                        diamond.lineTo(-radius * .028, -radius * .84)
-                        diamond.closeSubpath()
-                        painter.fillPath(diamond, color)
+                    if face == "quarter-diamonds":
+                        if mark % 3 == 0:
+                            # Short outer tip and a long taper toward the hub.
+                            diamond = QPainterPath()
+                            diamond.moveTo(0, -radius * .96)
+                            diamond.lineTo(radius * .072, -radius * .83)
+                            diamond.lineTo(0, -radius * .38)
+                            diamond.lineTo(-radius * .072, -radius * .83)
+                            diamond.closeSubpath()
+                            painter.fillPath(diamond, color)
+                        else:
+                            painter.setPen(QPen(color, max(1, radius * .028)))
+                            painter.drawLine(QLineF(0, -radius * .78, 0, -radius * .93))
                     elif face != "quarter-numbers" or mark % 3 != 0:
                         painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
                     painter.rotate(360 / marks)
