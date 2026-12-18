@@ -77,6 +77,19 @@ home-display apply edit.yaml display.yaml
 home-display rollback display.yaml
 ```
 
+In **Layouts**, select a page or create one with **New page**. Choose a type
+and click **Add widget**. The first widget fills an empty page. Additional
+widgets use free space or ask before arranging the page into a grid.
+Select a widget on the board or in the list to edit, rename, duplicate or
+delete it. Renaming changes the label and keeps the control ID stable.
+Camera widgets require an enabled camera module and configured sources.
+
+Use **Set as startup** to change the default page. The lock page remains
+separate. Page renames update layout buttons and countdown return pages.
+External API callers must update renamed page targets separately.
+The editor protects the startup page, lock page and referenced controls
+against accidental deletion. Changes take effect after **Save**.
+
 The local browser editor supports geometry preview, drag and resize on a 5%
 grid, numeric geometry, an even grid preset, undo and redo, and YAML editing.
 Use **Use YAML** to parse direct YAML changes before saving. Saving checks

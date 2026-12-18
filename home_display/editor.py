@@ -1,6 +1,6 @@
 """Browser editor for local layout documents."""
 EDITOR = """<!doctype html>
-<html lang="en"><meta charset="utf-8"><title>Home Display layouts</title>
+<html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Home Display layouts</title>
 <style>
 body{font:16px system-ui;background:#10141c;color:#f2f5f8;margin:2rem;max-width:1100px}
 button,select,input,textarea{font:inherit;margin:.3rem;background:#242d3b;color:inherit;border:1px solid #586679;padding:.35rem}
@@ -15,16 +15,40 @@ a{color:#a5e7dc}
 #clock-settings label{display:inline-flex;align-items:center;gap:.25rem;margin-right:.5rem}
 #clock-settings input[type=number]{width:5em}
 #clock-settings input[type=color]{width:3em;height:2em;box-sizing:border-box;padding:.15rem}
+*{box-sizing:border-box}
+body{margin:1rem auto;padding:0 1rem}
+button{cursor:pointer;border-radius:.35rem}
+button:disabled{opacity:.55;cursor:default}
+button:not(:disabled):hover,.tile.active{outline:2px solid #a5e7dc}
+#save,#add-widget{background:#a5e7dc;color:#102428;font-weight:bold}
+#board{width:100%;max-width:900px;isolation:isolate;overflow:hidden;border:1px solid #586679}
+.tile{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tile.active{outline-offset:-3px;background:#24677e}
+.tile .handle{width:14px;height:14px}
+#geometry input{width:6em}
+select,input{max-width:100%}
+#message{color:#ffe3a5;position:sticky;top:0;background:#10141c;z-index:2}
+.toolbar{display:flex;align-items:center;flex-wrap:wrap;margin:.4rem 0}
+#delete-widget,#delete-page{color:#ffb8ae}
+#identity{color:#a5e7dc;overflow-wrap:anywhere}
+@media(max-width:600px){body{padding:0 .45rem}button,select,input{margin:.16rem;font-size:.9rem}}
 </style>
 <body><a href="/">Home Display</a><h1>Layouts</h1>
 <p id="message" aria-live="polite"></p>
 <main hidden>
-<label>Page <select id="pages"></select></label>
+<div class="toolbar"><label>Page <select id="pages"></select></label>
+<button id="new-page">New page</button><button id="rename-page">Rename page</button>
+<button id="copy-page">Duplicate page</button><button id="delete-page">Delete page</button>
+<button id="default-page">Set as startup</button></div>
+<div class="toolbar"><label>Type <select id="kind"></select></label><button id="add-widget">Add widget</button>
 <button id="undo">Undo</button><button id="redo">Redo</button>
-<button id="preset">Even grid</button>
+<button id="preset">Even grid</button></div>
 <div id="board" aria-label="Layout geometry preview"></div>
+<div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
+<button id="rename-widget">Rename widget</button><button id="copy-widget">Duplicate widget</button>
+<button id="delete-widget">Delete widget</button><span id="identity"></span></div>
 <div id="geometry"></div>
-<fieldset id="clock-settings" hidden><legend>Clock settings</legend><div></div></fieldset>
+<fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset>
 <details><summary>YAML</summary><textarea id="yaml" aria-label="Layout YAML"></textarea>
 <button id="parse">Use YAML</button></details>
 <button id="save">Save</button><button id="discard">Discard</button>
@@ -45,22 +69,164 @@ async function call(path, method="GET", body) {
     response.status === 423 ? "Unlock the display locally to edit." : "Request failed ("+response.status+")");
   return response.json();
 }
-function checkpoint() { undo.push(copy(documentData)); redo = []; }
+function snapshot() { return {layout:copy(documentData),page:pages.value,index:selected}; }
+function checkpoint() { undo.push(snapshot()); redo = []; message.textContent = ""; }
+function restore(from,to) {
+  if (!from.length) return;
+  to.push(snapshot());
+  const state = from.pop();
+  documentData = state.layout;
+  finish(state.page,state.index);
+}
+const kinds = {clock:"Clock", countdown:"Countdown", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
+const controls = () => Object.values(documentData.controls || {}).flat();
+const allTiles = () => Object.values(documentData.pages).flat();
+const moduleName = kind => kind === "text" ? "announcements" : kind;
+function available(kind) {
+  if (documentData.disabled_modules?.includes(moduleName(kind))) return false;
+  if (pages.value === documentData.lock_page && ["camera","diagnostics"].includes(kind)) return false;
+  return kind !== "camera" || (Object.keys(documentData.sources || {}).length &&
+    (!documentData.modules || documentData.modules.includes("camera")));
+}
+function finish(page,index) {
+  refreshPages(); pages.value = page; selected = index;
+  draw(); syncYaml();
+}
+function uniqueId(kind, used = new Set(allTiles().map(t => t.id))) {
+  let i = 1;
+  while (used.has(kind+"-"+i)) i++;
+  const id = kind+"-"+i;
+  used.add(id);
+  return id;
+}
+function pageName(initial) {
+  const name = prompt("Page name",initial)?.trim();
+  if (!name) return;
+  if (Object.hasOwn(documentData.pages,name) || name === "__proto__") {
+    report(Error("Choose a unique page name.")); return;
+  }
+  return name;
+}
+function createPage(duplicate) {
+  const name = pageName(duplicate ? pages.value+" copy" : "");
+  if (!name) return;
+  const tiles = duplicate ? copy(current()) : [];
+  const used = new Set(allTiles().map(t => t.id));
+  for (const tile of tiles) tile.id = uniqueId(tile.kind,used);
+  checkpoint(); documentData.pages[name] = tiles; finish(name,tiles.length ? 0 : -1);
+}
+get("#new-page").onclick = () => createPage(false);
+get("#copy-page").onclick = () => createPage(true);
+get("#rename-page").onclick = () => {
+  const old = pages.value, name = pageName(old);
+  if (!name) return;
+  checkpoint();
+  documentData.pages = Object.fromEntries(Object.entries(documentData.pages).map(([k,v]) => [k===old ? name : k,v]));
+  for (const key of ["default","lock_page"]) if (documentData[key] === old) documentData[key] = name;
+  for (const button of controls()) if (button.action === "select" && button.target === old) button.target = name;
+  for (const tile of allTiles()) if (tile.settings?.return_layout === old) tile.settings.return_layout = name;
+  finish(name,selected);
+};
+function referenced(removed) {
+  const kept = allTiles().filter(t => !removed.includes(t));
+  return controls().some(b => b.action.includes(".") && removed.some(t =>
+    t.id === b.target && !kept.some(k => k.kind === t.kind && k.id === t.id)));
+}
+get("#delete-page").onclick = () => {
+  const name = pages.value;
+  if (controls().some(b => b.action === "select" && b.target === name) || referenced(current()) ||
+      allTiles().some(t => !current().includes(t) && t.settings?.return_layout === name))
+    return report(Error("Update controls or countdowns referencing this page or its widgets first."));
+  if (!confirm("Delete page “"+name+"” and its widgets?")) return;
+  checkpoint(); delete documentData.pages[name];
+  finish(documentData.default,documentData.pages[documentData.default].length ? 0 : -1);
+};
+get("#default-page").onclick = () => {
+  checkpoint(); documentData.default = pages.value; finish(pages.value,selected);
+};
+function freeRect(width,height) {
+  if (!current().length) return [0,0,1,1];
+  const boxes = current().map(t => t.rect);
+  const xs = new Set([0,...boxes.map(([x,y,w]) => x+w)]);
+  const ys = new Set([0,...boxes.map(([x,y,w,h]) => y+h)]);
+  for (const [w,h] of [[width,height],[.5,.5],[.25,.25],[.1,.1]]) {
+    for (const y of ys) for (const x of xs) {
+      if (x+w <= 1 && y+h <= 1 && boxes.every(([a,b,c,d]) =>
+          x+w <= a || x >= a+c || y+h <= b || y >= b+d)) return [x,y,w,h];
+    }
+  }
+}
+function grid() {
+  const tiles = current(), cols = Math.ceil(Math.sqrt(tiles.length)), rows = Math.ceil(tiles.length/cols);
+  tiles.forEach((t,i) => {t.rect = [(i%cols)/cols,Math.floor(i/cols)/rows,1/cols,1/rows];});
+}
+function addWidget(original) {
+  const kind = original?.kind || get("#kind").value;
+  if (!kind || !available(kind)) return;
+  const tile = original ? copy(original) : {kind,settings:{}};
+  tile.id = uniqueId(kind);
+  if (original && tile.label) tile.label += " copy";
+  if (!original && kind === "camera") tile.source = Object.keys(documentData.sources)[0];
+  if (!original && kind === "countdown") tile.settings.duration = 300;
+  if (!original && kind === "text") tile.settings.text = "Announcement";
+  const rect = freeRect(tile.rect?.[2] ?? .5,tile.rect?.[3] ?? .5);
+  if (!rect && !confirm("No free space. Reflow this page into an even grid?")) return;
+  checkpoint();
+  if (documentData.modules && !documentData.modules.includes(moduleName(kind))) documentData.modules.push(moduleName(kind));
+  tile.rect = rect; current().push(tile);
+  if (!rect) grid();
+  finish(pages.value,current().length-1);
+}
+get("#add-widget").onclick = () => addWidget();
+get("#copy-widget").onclick = () => addWidget(current()[selected]);
+get("#rename-widget").onclick = () => {
+  const tile = current()[selected], name = prompt("Widget label (ID stays unchanged)",tile.label || tile.id);
+  if (name === null) return;
+  checkpoint(); tile.label = name.trim(); finish(pages.value,selected);
+};
+get("#delete-widget").onclick = () => {
+  const tile = current()[selected];
+  if (referenced([tile])) return report(Error("A control still targets this widget. Update the control first."));
+  if (!confirm("Delete widget “"+(tile.label || tile.id)+"”?")) return;
+  checkpoint(); current().splice(selected,1); finish(pages.value,Math.min(selected,current().length-1));
+};
+get("#widgets").onchange = event => { selected = Number(event.target.value); draw(); };
+function toolbar() {
+  const lock = pages.value === documentData.lock_page, startup = pages.value === documentData.default;
+  get("#delete-page").disabled = lock || startup;
+  get("#default-page").disabled = lock || startup;
+  get("#default-page").textContent = startup ? "Startup page" : lock ? "Lock page" : "Set as startup";
+  const menu = get("#kind"), last = menu.value;
+  menu.replaceChildren(...Object.entries(kinds).map(([kind,name]) => {
+    const option = new Option(name,kind); option.disabled = !available(kind); return option;
+  }));
+  menu.value = last && available(last) ? last : Object.keys(kinds).find(available) || "";
+  get("#add-widget").disabled = !menu.value;
+  const tile = current()[selected], widgets = get("#widgets");
+  widgets.replaceChildren(...current().map((t,i) => new Option(t.label || t.id,i)));
+  widgets.selectedIndex = selected;
+  get("#selection").style.display = tile ? "flex" : "none";
+  get("#identity").textContent = tile ? tile.id : "";
+  get("#delete-widget").disabled = lock && current().length === 1;
+  get("#copy-widget").disabled = !tile || !available(tile.kind);
+  get("#undo").disabled = !undo.length; get("#redo").disabled = !redo.length;
+}
 function refreshPages() {
-  const previous = pages.value;
-  pages.replaceChildren(...Object.keys(documentData.pages).map(name => new Option(name,name)));
+  const previous = Object.hasOwn(documentData.pages,pages.value) ? pages.value : documentData.default;
+  pages.replaceChildren(...Object.keys(documentData.pages).map(name => new Option(name+(name===documentData.default ? " (startup)" : name===documentData.lock_page ? " (lock)" : ""),name)));
   if (Object.hasOwn(documentData.pages,previous)) pages.value = previous;
 }
 function render() {
   board.replaceChildren();
   current().forEach((tile,index) => {
     const [x,y,w,h] = tile.rect, item = document.createElement("div");
-    item.className = "tile";
+    item.className = index === selected ? "tile active" : "tile";
     Object.assign(item.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%",zIndex:tile.layer || 0});
     item.textContent = tile.label || tile.id;
     const handle = document.createElement("span"); handle.className = "handle"; item.append(handle);
     item.onpointerdown = event => {
-      selected = index; checkpoint(); renderGeometry(); renderClockSettings();
+      selected = index; toolbar(); renderGeometry(); renderClockSettings();
+      for (const child of board.children) child.classList.toggle("active",child===item);
       board.setPointerCapture(event.pointerId);
       drag = {index,start:[event.clientX,event.clientY],rect:[...tile.rect],resize:event.target === handle};
     };
@@ -81,7 +247,7 @@ function renderGeometry() {
           rect[0]+rect[2] > 1.000001 || rect[1]+rect[3] > 1.000001) {
         report(Error("Geometry must stay within the display.")); renderGeometry(); return;
       }
-      checkpoint(); tile.rect = rect; render(); syncYaml();
+      checkpoint(); tile.rect = rect; draw(); syncYaml();
     };
     geometry.append(label);
   });
@@ -90,7 +256,8 @@ function renderClockSettings() {
   const tile = current()[selected];
   const fields = clockSettings.querySelector("div");
   fields.replaceChildren();
-  clockSettings.hidden = tile?.kind !== "clock";
+  clockSettings.hidden = !tile;
+  if (tile) clockSettings.querySelector("legend").textContent = kinds[tile.kind]+" settings";
   if (clockSettings.hidden) return;
 
   const settings = tile.settings || {};
@@ -106,7 +273,7 @@ function renderClockSettings() {
       if (value === undefined) delete settings[key];
       else settings[key] = value;
       tile.settings = settings;
-      renderClockSettings();
+      toolbar(); renderClockSettings();
       syncYaml();
     };
   }
@@ -129,6 +296,43 @@ function renderClockSettings() {
     field(key, label, control, input => input.checked);
   }
 
+  function property(key,title,options,fallback) {
+    const control = document.createElement("select");
+    control.replaceChildren(...options.map(value => new Option(value,value)));
+    control.value = tile[key] ?? fallback;
+    control.onchange = () => {checkpoint(); tile[key] = control.value; draw(); syncYaml();};
+    const label = document.createElement("label"); label.append(title,control); fields.append(label);
+  }
+  const layer = document.createElement("input");
+  layer.type = "number"; layer.value = tile.layer ?? 0;
+  layer.onchange = () => {
+    if (!Number.isSafeInteger(layer.valueAsNumber)) {layer.value = tile.layer ?? 0; return;}
+    checkpoint(); tile.layer = layer.valueAsNumber; draw(); syncYaml();
+  };
+  const label = document.createElement("label"); label.append("Layer",layer); fields.append(label);
+  if (tile.kind === "camera") {
+    property("source","Source",Object.keys(documentData.sources),tile.source);
+    property("fit","Fit",["contain","cover"],"contain");
+    property("quality","Stream",["auto","main","sub"],"auto");
+    return;
+  }
+  if (tile.kind === "diagnostics") return;
+  if (tile.kind === "text" || tile.kind === "countdown") {
+    const input = document.createElement("input");
+    if (tile.kind === "text") {
+      input.maxLength = 4096; input.value = settings.text ?? "";
+      field("text","Text",input,el => el.value);
+    } else {
+      input.type = "number"; input.min = "0.001"; input.max = "86400"; input.step = "any";
+      input.value = settings.duration ?? ""; input.required = true;
+      field("duration","Duration (s)",input,el => el.valueAsNumber);
+      select("on_expiry","On expiry",[["zero","Show zero"],["hide","Hide"]],"zero");
+      select("return_layout","Return to",[["","Stay here"],...Object.keys(documentData.pages)
+        .filter(n => n !== documentData.lock_page).map(n => [n,n])],"",value => value || undefined);
+    }
+    color("foreground","Text color","#f2f5f8"); color("background","Background","#10141c");
+    return;
+  }
   select("style", "Style", [["digital","Digital"],["analog","Analog"]], "digital");
   if (analog) {
     select("hand_style", "Hands", [["bars","Bars"],["spade","Spade"],["diamond","Diamond"]], "bars");
@@ -173,12 +377,13 @@ function renderClockSettings() {
   toggle("seconds", "Seconds", false);
   toggle("date", "Date", true);
 }
-function selectFirstClock() { selected = current().findIndex(tile => tile.kind === "clock"); }
-function draw() { render(); renderGeometry(); renderClockSettings(); }
+function selectFirstWidget() { selected = current().length ? 0 : -1; }
+function draw() { toolbar(); render(); renderGeometry(); renderClockSettings(); }
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
 const snap = n => Math.round(n*20)/20;
 board.onpointermove = event => {
   if (!drag) return;
+  if (!drag.changed) {checkpoint(); drag.changed = true;}
   const dx = (event.clientX-drag.start[0])/board.clientWidth;
   const dy = (event.clientY-drag.start[1])/board.clientHeight;
   const [x,y,w,h] = drag.rect;
@@ -193,41 +398,33 @@ async function syncYaml() {
   try {
     const result = await call("editor/format","POST",{layout:documentData});
     if (request === yamlRequest) yaml.value = result.yaml;
-  } catch(error) { report(error); }
+  } catch(error) { if (request === yamlRequest) report(error); }
 }
 async function load() {
   const result = await call("editor");
-  revision = result.revision; documentData = result.layout; yaml.value = result.yaml;
-  undo = []; redo = []; refreshPages(); selectFirstClock(); draw(); get("main").hidden = false;
+  ++yamlRequest; revision = result.revision; documentData = result.layout; yaml.value = result.yaml;
+  undo = []; redo = []; refreshPages(); selectFirstWidget(); draw(); get("main").hidden = false;
 }
-pages.onchange = () => { selectFirstClock(); draw(); };
-get("#undo").onclick = () => {
-  if (!undo.length) return;
-  redo.push(copy(documentData)); documentData = undo.pop(); refreshPages(); draw(); syncYaml();
-};
-get("#redo").onclick = () => {
-  if (!redo.length) return;
-  undo.push(copy(documentData)); documentData = redo.pop(); refreshPages(); draw(); syncYaml();
-};
-get("#preset").onclick = () => {
-  const tiles = current(), cols = Math.max(1,Math.ceil(Math.sqrt(tiles.length)));
-  const rows = Math.max(1,Math.ceil(tiles.length/cols));
-  checkpoint();
-  tiles.forEach((tile,index) => { tile.rect = [(index%cols)/cols,Math.floor(index/cols)/rows,1/cols,1/rows]; });
-  draw(); syncYaml();
-};
+pages.onchange = () => { selectFirstWidget(); draw(); };
+get("#undo").onclick = () => restore(undo,redo);
+get("#redo").onclick = () => restore(redo,undo);
+get("#preset").onclick = () => {checkpoint(); grid(); draw(); syncYaml();};
 get("#parse").onclick = async () => {
   try {
     const result = await call("editor/parse","POST",{yaml:yaml.value});
-    checkpoint(); documentData = result.layout; refreshPages(); selectFirstClock(); draw();
+    ++yamlRequest; checkpoint(); documentData = result.layout; refreshPages(); selectFirstWidget(); draw();
   } catch(error) { report(error); }
 };
 get("#discard").onclick = () => load().catch(report);
 get("#save").onclick = async () => {
   try {
-    await call("editor","PUT",{layout:documentData,revision}); await load();
-    message.textContent = "Saved. The display will reload and lock.";
+    get("main").inert = true;
+    await call("editor","PUT",{layout:documentData,revision});
+    message.textContent = "Layout saved.";
+    try { await load(); }
+    catch (error) { message.textContent = "Saved. Unlock the display and reload to continue editing."; }
   } catch(error) { report(error); }
+  finally { get("main").inert = false; }
 };
 call("session").then(session => { csrf = session.csrf; return load(); }).catch(report);
 </script></body></html>"""
