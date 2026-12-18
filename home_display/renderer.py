@@ -369,7 +369,7 @@ class Window(QWidget):
         if self.display.locked:
             actions = [("Unlock demo" if self.demo else "Unlock", self.unlock)]
         elif self.control_pages:
-            actions = [(spec["label"], lambda spec=spec: self.control(spec))
+            actions = [(spec["label"], lambda spec=spec: self.run_key(spec))
                        for spec in self.control_pages[self.control_page]]
         elif self.more:
             actions = [("Diagnostics", self.toggle_diagnostics), ("Lock", self.lock),
@@ -395,6 +395,12 @@ class Window(QWidget):
             button = QPushButton(title)
             button.clicked.connect(action)
             self.controls.addWidget(button)
+
+    def run_key(self, spec):
+        for step in (spec, *spec.get("then", ())):
+            if self.display.locked or self.display.sleeping:
+                break
+            self.control(step)
 
     def control(self, spec):
         action = spec["action"]

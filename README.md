@@ -361,3 +361,24 @@ deck_dials:
       right: {action: select, target: clock}
       press: {action: auto}
 ```
+
+### Stream Deck key appearance and action order
+
+Open the **Stream Deck** view in the editor and select a key. Set its label,
+font size, text color, and background. Use **Add action** to append steps.
+**Apply key** records the changes in the editor and **Save** writes the
+layout. Steps run in order on one press. Locking or blanking stops the
+sequence. The other keys and dials keep their own mappings.
+
+```yaml
+controls:
+  main:
+    - label: Overview
+      action: select
+      target: overview
+      font_size: 20
+      foreground: "#ffffff"
+      background: "#214666"
+      then:
+        - action: pin
+```
