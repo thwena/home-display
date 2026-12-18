@@ -11,6 +11,10 @@ background-size:5% 5%;touch-action:none}
 .handle{position:absolute;right:0;bottom:0;background:#a5e7dc;width:14px;height:14px;cursor:nwse-resize}
 textarea{box-sizing:border-box;display:block;width:100%;min-height:18em}
 a{color:#a5e7dc}
+#clock-settings{border:1px solid #586679;margin:.75rem 0;padding:.75rem}
+#clock-settings label{display:inline-flex;align-items:center;gap:.25rem;margin-right:.5rem}
+#clock-settings input[type=number]{width:5em}
+#clock-settings input[type=color]{width:3em;height:2em;box-sizing:border-box;padding:.15rem}
 </style>
 <body><a href="/">Home Display</a><h1>Layouts</h1>
 <p id="message" aria-live="polite"></p>
@@ -20,6 +24,7 @@ a{color:#a5e7dc}
 <button id="preset">Even grid</button>
 <div id="board" aria-label="Layout geometry preview"></div>
 <div id="geometry"></div>
+<fieldset id="clock-settings" hidden><legend>Clock settings</legend><div></div></fieldset>
 <details><summary>YAML</summary><textarea id="yaml" aria-label="Layout YAML"></textarea>
 <button id="parse">Use YAML</button></details>
 <button id="save">Save</button><button id="discard">Discard</button>
@@ -27,7 +32,7 @@ a{color:#a5e7dc}
 <script>
 const get = selector => document.querySelector(selector);
 const board = get("#board"), pages = get("#pages"), yaml = get("#yaml"), message = get("#message");
-const geometry = get("#geometry");
+const geometry = get("#geometry"), clockSettings = get("#clock-settings");
 let documentData, revision, csrf, selected = -1, drag, undo = [], redo = [], yamlRequest = 0;
 const current = () => documentData.pages[pages.value];
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -55,7 +60,7 @@ function render() {
     item.textContent = tile.label || tile.id;
     const handle = document.createElement("span"); handle.className = "handle"; item.append(handle);
     item.onpointerdown = event => {
-      selected = index; checkpoint(); renderGeometry();
+      selected = index; checkpoint(); renderGeometry(); renderClockSettings();
       board.setPointerCapture(event.pointerId);
       drag = {index,start:[event.clientX,event.clientY],rect:[...tile.rect],resize:event.target === handle};
     };
@@ -81,7 +86,69 @@ function renderGeometry() {
     geometry.append(label);
   });
 }
-function draw() { render(); renderGeometry(); }
+function renderClockSettings() {
+  const tile = current()[selected];
+  const fields = clockSettings.querySelector("div");
+  fields.replaceChildren();
+  clockSettings.hidden = tile?.kind !== "clock";
+  if (clockSettings.hidden) return;
+
+  const settings = tile.settings || {};
+  const analog = settings.style === "analog";
+  function field(key, title, control, read) {
+    const label = document.createElement("label");
+    label.append(title, control);
+    fields.append(label);
+    control.onchange = () => {
+      if (!control.reportValidity()) return;
+      checkpoint();
+      const value = read(control);
+      if (value === undefined) delete settings[key];
+      else settings[key] = value;
+      tile.settings = settings;
+      renderClockSettings();
+      syncYaml();
+    };
+  }
+  function select(key, label, choices, fallback, convert = value => value) {
+    const control = document.createElement("select");
+    control.replaceChildren(...choices.map(([value, title]) => new Option(title, value)));
+    control.value = settings[key] ?? fallback;
+    field(key, label, control, input => convert(input.value));
+  }
+  function color(key, label, fallback) {
+    const control = document.createElement("input");
+    control.type = "color";
+    control.value = settings[key] ?? fallback;
+    field(key, label, control, input => input.value);
+  }
+  function toggle(key, label, fallback) {
+    const control = document.createElement("input");
+    control.type = "checkbox";
+    control.checked = settings[key] ?? fallback;
+    field(key, label, control, input => input.checked);
+  }
+
+  select("style", "Style", [["digital","Digital"],["analog","Analog"]], "digital");
+  if (analog) {
+    select("face", "Face", [["ticks","Ticks"],["numbers","Numbers"],["railway","Railway"],["minimal","Minimal"]], "ticks");
+  } else {
+    select("format", "Time format", [[12,"12-hour"],[24,"24-hour"]], 24, Number);
+  }
+  const size = document.createElement("input");
+  size.type = "number"; size.min = "1"; size.max = "100"; size.step = "any";
+  size.placeholder = "Auto";
+  if ("size" in settings && !("size_percent" in settings)) size.placeholder = "Pixels";
+  size.value = settings.size_percent ?? "";
+  field("size_percent", analog ? "Height (%)" : "Width (%)", size,
+        input => input.value === "" ? undefined : input.valueAsNumber);
+  color("foreground", "Clock color", "#f2f5f8");
+  color("background", "Background", "#10141c");
+  toggle("seconds", "Seconds", false);
+  toggle("date", "Date", true);
+}
+function selectFirstClock() { selected = current().findIndex(tile => tile.kind === "clock"); }
+function draw() { render(); renderGeometry(); renderClockSettings(); }
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
 const snap = n => Math.round(n*20)/20;
 board.onpointermove = event => {
@@ -105,9 +172,9 @@ async function syncYaml() {
 async function load() {
   const result = await call("editor");
   revision = result.revision; documentData = result.layout; yaml.value = result.yaml;
-  undo = []; redo = []; selected = -1; refreshPages(); draw(); get("main").hidden = false;
+  undo = []; redo = []; refreshPages(); selectFirstClock(); draw(); get("main").hidden = false;
 }
-pages.onchange = () => { selected = -1; draw(); };
+pages.onchange = () => { selectFirstClock(); draw(); };
 get("#undo").onclick = () => {
   if (!undo.length) return;
   redo.push(copy(documentData)); documentData = undo.pop(); refreshPages(); draw(); syncYaml();
@@ -126,7 +193,7 @@ get("#preset").onclick = () => {
 get("#parse").onclick = async () => {
   try {
     const result = await call("editor/parse","POST",{yaml:yaml.value});
-    checkpoint(); documentData = result.layout; selected = -1; refreshPages(); draw();
+    checkpoint(); documentData = result.layout; refreshPages(); selectFirstClock(); draw();
   } catch(error) { report(error); }
 };
 get("#discard").onclick = () => load().catch(report);
