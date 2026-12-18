@@ -17,6 +17,7 @@ class Module:
 DECK_MODELS = {
     "mini": ("Stream Deck Mini", 2, 3),
     "standard": ("Stream Deck / MK.2", 3, 5),
+    "plus": ("Stream Deck +", 2, 4),
     "xl": ("Stream Deck XL", 4, 8),
 }
 

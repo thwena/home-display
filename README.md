@@ -49,7 +49,7 @@ inactive decoders stop after the configured grace period. Diagnostics show
 the decoder elements reported by GStreamer.
 
 For a physical Stream Deck enable the `streamdeck` module, select its physical
-model in the layout editor (or set `deck_model: mini`, `standard`, or `xl` at
+model in the layout editor (or set `deck_model: mini`, `standard`, `plus`, or `xl` at
 the top level of the YAML), and install the optional
 `deck` dependencies in the environment used to run the app. The Linux user
 session needs access to the device via your distribution's HID rules.
@@ -339,3 +339,25 @@ normal widgets and diagnostics. Layer orders simultaneous global messages.
 Locking or sleeping hides the overlay. An unexpired message can reappear
 after unlocking. Omit `expires` to keep it until `announcement.clear` is
 sent to the same target. Existing page-local announcements are unchanged.
+
+### Stream Deck + dials
+
+Select Stream Deck + in the visual editor and enable the `streamdeck`
+module. Each button page has eight keys and four optional dial mappings.
+Set a label for the touch strip and assign an existing control action to
+turn left, turn right, or press. Dial actions are ignored while the display
+is locked or asleep. The touch strip shows labels.
+
+The equivalent YAML uses a top-level map keyed by button page and dial
+position. The button page must also exist under `controls`.
+
+```yaml
+deck_model: plus
+deck_dials:
+  main:
+    "1":
+      label: Layout
+      left: {action: select, target: overview}
+      right: {action: select, target: clock}
+      press: {action: auto}
+```

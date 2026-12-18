@@ -1,4 +1,5 @@
 """Local keypad state and a reconnecting Stream Deck adapter."""
+from io import BytesIO
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
 from time import monotonic
@@ -45,8 +46,10 @@ class Keypad:
 
 
 class Deck:
-    def __init__(self, rows, columns):
+    def __init__(self, rows, columns, plus=False):
         self.layout = (rows, columns)
+        self.plus = plus
+        self.strip = ()
         self.halt = Event()
         self.input = Queue(32)
         self.lock = Lock()
@@ -55,14 +58,15 @@ class Deck:
         self.thread = Thread(target=self.run, daemon=True)
         self.thread.start()
 
-    def set_labels(self, labels):
+    def set_labels(self, labels, strip=()):
         with self.lock:
-            if labels != self.labels:
+            if (labels, strip) != (self.labels, self.strip):
                 self.generation += 1
                 self.labels = labels
+                self.strip = strip
 
     def run(self):
-        from PIL import ImageDraw, ImageFont
+        from PIL import Image, ImageDraw, ImageFont
         from StreamDeck.DeviceManager import DeviceManager
         from StreamDeck.ImageHelpers import PILHelper
 
@@ -70,27 +74,38 @@ class Deck:
             deck = None
             try:
                 deck = next((device for device in DeviceManager().enumerate()
-                             if device.is_visual() and tuple(device.key_layout()) == self.layout), None)
+                             if device.is_visual() and tuple(device.key_layout()) == self.layout
+                             and (not self.plus or device.deck_type() == "Stream Deck +")), None)
                 if deck is None:
                     self.halt.wait(2)
                     continue
                 deck.open()
                 deck.reset()
 
-                def input_event(_, index, pressed):
+                def enqueue(kind, index, value):
                     with self.lock:
-                        event = (self.generation, index, pressed, monotonic())
+                        event = (self.generation, kind, index, value, monotonic())
                     try:
                         self.input.put_nowait(event)
                     except Full:
                         pass
 
-                deck.set_key_callback(input_event)
+                deck.set_key_callback(lambda _, index, pressed: enqueue("key", index, pressed))
+                if self.plus:
+                    from StreamDeck.Devices.StreamDeck import DialEventType
+
+                    def dial_event(_, index, kind, value):
+                        if kind == DialEventType.TURN and value:
+                            enqueue("dial", index, "right" if value > 0 else "left")
+                        elif kind == DialEventType.PUSH and value:
+                            enqueue("dial", index, "press")
+
+                    deck.set_dial_callback(dial_event)
                 rendered = None
                 while deck.connected() and not self.halt.wait(.1):
                     with self.lock:
-                        labels = self.labels
-                    if rendered == labels:
+                        labels, strip = self.labels, self.strip
+                    if rendered == (labels, strip):
                         continue
                     for index in range(deck.key_count()):
                         image = PILHelper.create_key_image(deck, background="#10141c")
@@ -99,7 +114,17 @@ class Deck:
                                                    font=ImageFont.load_default(),
                                                    fill="#f2f5f8", anchor="mm")
                         deck.set_key_image(index, PILHelper.to_native_key_format(deck, image))
-                    rendered = labels
+                    if self.plus:
+                        width, height = deck.touchscreen_image_format()["size"]
+                        image = Image.new("RGB", (width, height), "#10141c")
+                        draw = ImageDraw.Draw(image)
+                        for index, title in enumerate(strip):
+                            draw.text(((index + .5) * width / 4, height / 2), title,
+                                      font=ImageFont.load_default(), fill="#f2f5f8", anchor="mm")
+                        with BytesIO() as data:
+                            image.save(data, format="JPEG")
+                            deck.set_touchscreen_image(data.getvalue(), 0, 0, width, height)
+                    rendered = (labels, strip)
             except Exception:
                 # Device enumeration and I/O can both fail during USB disconnect.
                 self.halt.wait(2)
@@ -120,13 +145,13 @@ class Deck:
     def drain(self, callback):
         for _ in range(32):
             try:
-                generation, index, pressed, when = self.input.get_nowait()
+                generation, kind, index, value, when = self.input.get_nowait()
             except Empty:
                 break
             with self.lock:
                 current = self.generation
             if current == generation:
-                callback(index, pressed, when)
+                callback(kind, index, value, when)
 
 
 def attach(window, verify):
@@ -135,11 +160,17 @@ def attach(window, verify):
     keypad.length = verify.record().get("length", 0)
     _, rows, columns = DECK_MODELS[display.deck_model]
     key_count = rows * columns
-    deck = Deck(rows, columns)
+    deck = Deck(rows, columns, plus=display.deck_model == "plus")
     clear = keypad.clear
     display.on_lock(clear)
 
-    def deck_event(index, pressed, when):
+    def deck_event(kind, index, pressed, when):
+        if kind == "dial":
+            if not display.locked and not display.sleeping:
+                dial = display.deck_dials.get(window.control_page, {}).get(str(index + 1), {})
+                if pressed in dial:
+                    window.control(dial[pressed])
+            return
         if display.locked:
             if keypad.length:
                 keypad.key(index, pressed, when)
@@ -156,7 +187,9 @@ def attach(window, verify):
                 labels = ("PIN setup",)
         else:
             labels = tuple(title for title, _ in window.actions[:key_count])
-        deck.set_labels(labels)
+        dials = {} if display.locked or display.sleeping else display.deck_dials.get(window.control_page, {})
+        strip = tuple(dials.get(str(index), {}).get("label", "") for index in range(1, 5))
+        deck.set_labels(labels, strip if deck.plus else ())
         deck.drain(deck_event)
 
     window.canvas.timer.timeout.connect(deck_tick)
