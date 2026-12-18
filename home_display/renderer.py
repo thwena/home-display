@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 
 from .outputs import Output, OutputController
 from .metrics import Metrics
+from .modules.clock import hand_dimensions
 from .capabilities import apply_content
 
 BACKGROUND = "#10141c"
@@ -199,8 +200,7 @@ class Canvas(QWidget):
                     elif face != "quarter-numbers" or mark % 3 != 0:
                         painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
                     painter.rotate(360 / marks)
-            lengths = (.49, .72, .79) if classic else (.5, .72, .84)
-            widths = (.075, .045, .018) if classic else (.045, .028, .012)
+            dimensions = hand_dimensions(settings)
             hand_style = settings.get("hand_style", "bars")
             foreground = settings.get("foreground", TEXT)
             hand_colors = (
@@ -208,7 +208,7 @@ class Canvas(QWidget):
                 self.color(settings.get("minute_color", foreground), settings),
                 self.color(settings.get("second_color", "#e54747" if classic else foreground), settings),
             )
-            for index, (angle, length, width) in enumerate(zip(hands, lengths, widths)):
+            for index, (angle, (length, width)) in enumerate(zip(hands, dimensions)):
                 painter.save()
                 painter.rotate(angle)
                 second = classic and index == 2
@@ -225,6 +225,8 @@ class Canvas(QWidget):
                     painter.drawPath(self.analog_hand_shape(hand_style, radius * length, radius * width))
                 painter.restore()
             hub = max(1.5, radius * (.035 if classic else .05))
+            if hand_style == "bars" and not classic:
+                hub = max(hub, radius * max(width for _, width in dimensions[:len(hands)]) * .71)
             painter.setPen(Qt.PenStyle.NoPen)
             hub_color = hand_colors[0]
             if classic:

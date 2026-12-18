@@ -18,6 +18,22 @@ from home_display.widgets import builtins
 
 
 class ModulesTest(unittest.TestCase):
+    def test_analog_hand_dimensions(self):
+        from home_display.modules.clock import hand_dimensions, validate
+        self.assertEqual(hand_dimensions({}), ((.5, .045), (.72, .028), (.84, .012)))
+        self.assertEqual(hand_dimensions({"face": "classic"}), ((.49, .075), (.72, .045), (.79, .018)))
+        settings = {"hour_length_percent": 40, "minute_thickness_percent": 150,
+                    "second_length_percent": 90, "second_thickness_percent": 25}
+        validate(settings)
+        self.assertEqual(hand_dimensions(settings), ((.4, .045), (.72, .042), (.9, .003)))
+        for bad in (True, 9, 91, "50", float("nan")):
+            with self.assertRaises(ValueError):
+                validate({"hour_length_percent": bad})
+        for bad in (24, 201):
+            with self.assertRaises(ValueError):
+                validate({"minute_thickness_percent": bad})
+
+
     def test_clock_profile_never_imports_camera_backend(self):
         result = subprocess.run([sys.executable, "-c", """
 from home_display.config import load

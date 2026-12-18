@@ -147,6 +147,24 @@ function renderClockSettings() {
   color("foreground", "Clock color", "#f2f5f8");
   color("background", "Background", "#10141c");
   if (analog) {
+    const classic = settings.face === "classic";
+    function handSize(key, label, min, max, fallback) {
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = min;
+      input.max = max;
+      input.step = "any";
+      input.placeholder = fallback;
+      input.value = settings[key] ?? "";
+      input.title = min + "–" + max + "% • Clear to restore the default";
+      field(key, label, input, el => el.value === "" ? undefined : el.valueAsNumber);
+    }
+    for (const [hand, length] of [["Hour", classic ? 49 : 50], ["Minute", 72], ["Second", classic ? 79 : 84]]) {
+      if (hand === "Second" && !settings.seconds) continue;
+      const prefix = hand.toLowerCase();
+      handSize(prefix + "_length_percent", hand + " length (% of radius)", 10, 90, length);
+      handSize(prefix + "_thickness_percent", hand + " thickness (% of default)", 25, 200, 100);
+    }
     color("hour_color", "Hour hand", settings.foreground ?? "#f2f5f8");
     color("minute_color", "Minute hand", settings.foreground ?? "#f2f5f8");
     color("second_color", "Second hand",

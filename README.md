@@ -254,6 +254,13 @@ duration in seconds. `announcement.clear` restores the configured text.
 
 ### Clock sizing and analog faces
 
+For analog clocks, adjust each hand independently in the layout editor.
+Length is 10–90% of the dial radius. Thickness is 25–200% of the original
+hand width. Clear a field to restore the face default. Enable seconds to
+show the second hand controls. In YAML, use `hour_length_percent: 45` or
+`minute_thickness_percent: 120` under `settings`. Both options accept
+the prefixes `hour`, `minute`, and `second`.
+
 Set `size_percent` from 1 to 100 inside a clock widget's `settings`.
 For a digital clock it targets the width, with a height limit to keep the
 text inside the box. For analog it targets the height available to the face,

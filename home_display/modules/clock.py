@@ -5,7 +5,27 @@ import re
 from zoneinfo import ZoneInfo
 
 
+HANDS = ("hour", "minute", "second")
+
+
+def hand_dimensions(settings):
+    """Return each hand's length and thickness as fractions of the dial radius."""
+    classic = settings.get("face") == "classic"
+    lengths = (49, 72, 79) if classic else (50, 72, 84)
+    widths = (.075, .045, .018) if classic else (.045, .028, .012)
+    return tuple((settings.get(f"{name}_length_percent", length) / 100,
+                  width * (settings.get(f"{name}_thickness_percent", 100) / 100))
+                 for name, length, width in zip(HANDS, lengths, widths))
+
+
 def validate(settings):
+    for hand in HANDS:
+        for prop, low, high in (("length", 10, 90), ("thickness", 25, 200)):
+            key = f"{hand}_{prop}_percent"
+            if key in settings:
+                value = settings[key]
+                if type(value) not in (int, float) or not low <= value <= high:
+                    raise ValueError(f"{key} must be between {low} and {high}")
     for key in ("foreground", "background", "hour_color", "minute_color", "second_color"):
         if key in settings and not re.fullmatch(r"#[0-9a-fA-F]{6}", settings[key]):
             raise ValueError("Colors must use six hexadecimal digits")
