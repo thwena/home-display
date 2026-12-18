@@ -405,7 +405,7 @@ class Window(QWidget):
     def control(self, spec):
         action = spec["action"]
         if action == "select":
-            self.select(spec["target"])
+            self.select(spec["target"], spec.get("duration", 30))
         elif action == "page":
             self.control_page = spec["target"]
             self.refresh()
@@ -438,9 +438,9 @@ class Window(QWidget):
                 self.setWindowTitle("Home Display — PIN rejected")
         self.refresh()
 
-    def select(self, page):
+    def select(self, page, duration=30):
         self.display.requests.pop("local-manual", None)
-        self.display.select("local-manual", page)
+        self.display.select("local-manual", page, duration=duration)
 
     def pin(self):
         self.display.pin(self.display.page())

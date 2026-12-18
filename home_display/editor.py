@@ -560,6 +560,33 @@ function deckTargets(action) {
   }
   return null;
 }
+function layoutTiming(action, spec) {
+  const panel = document.createElement("span");
+  const modeLabel = document.createElement("label"), secondsLabel = document.createElement("label");
+  const mode = document.createElement("select"), seconds = document.createElement("input");
+  mode.replaceChildren(new Option("Timed","timed"),new Option("Stay until changed","stay"));
+  mode.value = spec?.duration === null ? "stay" : "timed";
+  seconds.type = "number"; seconds.min = "0.001"; seconds.max = "86400"; seconds.step = "any";
+  seconds.value = spec?.duration ?? 30;
+  modeLabel.append("Layout duration",mode); secondsLabel.append("Seconds",seconds);
+  panel.append(modeLabel,secondsLabel);
+  function refresh() {
+    panel.hidden = action.value !== "select";
+    secondsLabel.hidden = mode.value !== "timed";
+  }
+  mode.onchange = refresh;
+  refresh();
+  return {panel, refresh, write(step) {
+    if (step.action !== "select") return true;
+    const value = Number(seconds.value);
+    if (mode.value === "timed" && !(value > 0 && value <= 86400)) {
+      report(Error("Set the layout duration to more than 0 and at most 86400 seconds."));
+      return false;
+    }
+    step.duration = mode.value === "stay" ? null : value;
+    return true;
+  }};
+}
 function renderDeck() {
   const picker = get("#deck-model");
   picker.replaceChildren(new Option("Choose a model", ""),
@@ -621,7 +648,9 @@ function renderDeck() {
     const previous = action.value === original?.action ? original.target : undefined;
     target.replaceChildren(...(choices || []).map(value => new Option(value, value)));
     if (choices?.includes(previous)) target.value = previous;
+    timing.refresh();
   }
+  const timing = layoutTiming(action, original);
   action.onchange = updateTargets;
   updateTargets();
   function appendField(title, input) {
@@ -631,7 +660,7 @@ function renderDeck() {
   }
   appendField("Label", label);
   appendField("Action", action);
-  fields.append(targetLabel);
+  fields.append(targetLabel,timing.panel);
   const fontSize = document.createElement("input");
   fontSize.type = "number"; fontSize.min = "8"; fontSize.max = "48"; fontSize.step = "1";
   fontSize.value = original?.font_size ?? 18;
@@ -660,20 +689,22 @@ function renderDeck() {
       .filter(([value]) => deckTargets(value)?.length !== 0)
       .map(([value, caption]) => new Option(caption, value)));
     selector.value = spec.action || "auto";
+    const timing = layoutTiming(selector, spec);
     function targets() {
       const options = deckTargets(selector.value);
       choice.hidden = options === null;
       choice.replaceChildren(...(options || []).map(value => new Option(value,value)));
       if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
+      timing.refresh();
     }
     selector.onchange = targets; targets();
     const remove = document.createElement("button");
     remove.textContent = "Remove action";
-    const entry = {row, selector, choice, spec};
+    const entry = {row, selector, choice, spec, timing};
     remove.onclick = () => {
       actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
     };
-    row.append("Then",selector,choice,remove);
+    row.append("Then",selector,choice,timing.panel,remove);
     steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
   }
   for (const spec of original?.then || []) addRow(spec);
@@ -690,16 +721,16 @@ function renderDeck() {
     const size = Number(fontSize.value);
     if (!Number.isInteger(size) || size < 8 || size > 48) return report(Error("Use a font size from 8 to 48."));
     const following = [];
-    for (const {selector,choice,spec} of actionRows) {
+    for (const {selector,choice,spec,timing} of actionRows) {
       const options = deckTargets(selector.value);
       if (options && !options.includes(choice.value)) return report(Error("Select a target for each action."));
       const step = selector.value === spec.action ? {...spec} : {};
       step.action = selector.value;
       if (options) step.target = choice.value;
       else delete step.target;
+      if (!timing.write(step)) return;
       following.push(step);
     }
-    checkpoint();
     const button = original?.action === action.value ? {...original} : {};
     Object.assign(button, {label:title, action:action.value, font_size:size,
       foreground:keyColors.foreground.value, background:keyColors.background.value});
@@ -707,6 +738,8 @@ function renderDeck() {
     else delete button.then;
     if (choices) button.target = target.value;
     else delete button.target;
+    if (!timing.write(button)) return;
+    checkpoint();
     if (!documentData.controls) documentData.controls = {};
     if (!Object.hasOwn(documentData.controls, deckPage)) documentData.controls[deckPage] = [];
     documentData.controls[deckPage][deckKey] = button;

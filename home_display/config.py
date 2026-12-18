@@ -165,6 +165,8 @@ def parse(document, *, allow_legacy_ids=False):
                     actions.append(dict(step, label=button["label"]))
         for button in actions:
             action = button["action"]
+            if action == "select" and button.get("duration") is not None:
+                duration(button["duration"])
             if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
                     or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
                                    "restore", *MODULES["countdown"].actions, *MODULES["announcements"].actions}
