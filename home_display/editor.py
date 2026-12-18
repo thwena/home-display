@@ -44,12 +44,17 @@ select,input{max-width:100%}
 <body><a href="/">Home Display</a><h1>Layouts</h1>
 <p id="message" aria-live="polite"></p><p id="id-error" role="alert"></p>
 <main hidden>
+<nav class="toolbar" aria-label="Editor views">
+<button id="show-layout" aria-pressed="true">Layouts</button>
+<button id="show-deck" aria-pressed="false">Stream Deck</button>
+<button id="undo">Undo</button><button id="redo">Redo</button>
+</nav>
+<section id="layout-view" aria-label="Layouts">
 <div class="toolbar"><label>Page <select id="pages"></select></label>
 <button id="new-page">New page</button><button id="rename-page">Rename page</button>
 <button id="copy-page">Duplicate page</button><button id="delete-page">Delete page</button>
 <button id="default-page">Set as startup</button></div>
 <div class="toolbar"><label>Type <select id="kind"></select></label><button id="add-widget">Add widget</button>
-<button id="undo">Undo</button><button id="redo">Redo</button>
 <button id="preset">Even grid</button></div>
 <div id="board" aria-label="Layout geometry preview"></div>
 <div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
@@ -57,7 +62,8 @@ select,input{max-width:100%}
 <button id="delete-widget">Delete widget</button><span id="identity"></span></div>
 <div id="geometry"></div>
 <fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset>
-<details><summary>Stream Deck</summary>
+</section>
+<section id="deck-view" aria-label="Stream Deck" hidden>
 <div class="toolbar"><label>Physical model <select id="deck-model"></select></label></div>
 <div id="deck-controls" hidden>
 <div class="toolbar"><label>Button page <select id="deck-pages"></select></label>
@@ -66,7 +72,7 @@ select,input{max-width:100%}
 <div id="deck-fields"></div>
 <div id="deck-dials" hidden></div>
 </div>
-</details>
+</section>
 <details><summary>YAML</summary><textarea id="yaml" aria-label="Layout YAML"></textarea>
 <button id="parse">Use YAML</button></details>
 <button id="save">Save</button><button id="discard">Discard</button>
@@ -75,6 +81,14 @@ select,input{max-width:100%}
 const get = selector => document.querySelector(selector);
 const board = get("#board"), pages = get("#pages"), yaml = get("#yaml"), message = get("#message");
 const geometry = get("#geometry"), clockSettings = get("#clock-settings");
+function editorView(deck) {
+  get("#layout-view").hidden = deck;
+  get("#deck-view").hidden = !deck;
+  get("#show-layout").setAttribute("aria-pressed", String(!deck));
+  get("#show-deck").setAttribute("aria-pressed", String(deck));
+}
+get("#show-layout").onclick = () => editorView(false);
+get("#show-deck").onclick = () => editorView(true);
 let documentData, revision, csrf, selected = -1, drag, undo = [], redo = [], yamlRequest = 0;
 const current = () => documentData.pages[pages.value];
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -99,7 +113,8 @@ function restore(from,to) {
 const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean));
-const controls = () => Object.values(documentData.controls || {}).flat()
+const keyActions = buttons => buttons.flatMap(button => [button, ...(button.then || [])]);
+const controls = () => keyActions(Object.values(documentData.controls || {}).flat())
   .concat(Object.values(documentData.deck_dials || {}).flatMap(dialActions));
 const allTiles = () => Object.values(documentData.pages).flat();
 const moduleName = kind => kind === "text" ? "announcements" : kind;
@@ -546,6 +561,33 @@ function deckTargets(action) {
   }
   return null;
 }
+function layoutTiming(action, spec) {
+  const panel = document.createElement("span");
+  const modeLabel = document.createElement("label"), secondsLabel = document.createElement("label");
+  const mode = document.createElement("select"), seconds = document.createElement("input");
+  mode.replaceChildren(new Option("Timed","timed"),new Option("Stay until changed","stay"));
+  mode.value = spec?.duration === null ? "stay" : "timed";
+  seconds.type = "number"; seconds.min = "0.001"; seconds.max = "86400"; seconds.step = "any";
+  seconds.value = spec?.duration ?? 30;
+  modeLabel.append("Layout duration",mode); secondsLabel.append("Seconds",seconds);
+  panel.append(modeLabel,secondsLabel);
+  function refresh() {
+    panel.hidden = action.value !== "select";
+    secondsLabel.hidden = mode.value !== "timed";
+  }
+  mode.onchange = refresh;
+  refresh();
+  return {panel, refresh, write(step) {
+    if (step.action !== "select") return true;
+    const value = Number(seconds.value);
+    if (mode.value === "timed" && !(value > 0 && value <= 86400)) {
+      report(Error("Set the layout duration to more than 0 and at most 86400 seconds."));
+      return false;
+    }
+    step.duration = mode.value === "stay" ? null : value;
+    return true;
+  }};
+}
 function renderDeck() {
   const picker = get("#deck-model");
   picker.replaceChildren(new Option("Choose a model", ""),
@@ -573,6 +615,12 @@ function renderDeck() {
     const key = document.createElement("button");
     key.type = "button";
     key.textContent = buttons[index]?.label || (index === buttons.length ? "Add key" : "Empty");
+    const appearance = buttons[index];
+    if (appearance) {
+      key.style.backgroundColor = appearance.background || "#10141c";
+      key.style.color = appearance.foreground || "#f2f5f8";
+      key.style.fontSize = (appearance.font_size || 18) + "px";
+    }
     key.disabled = index > buttons.length;
     key.setAttribute("aria-label", "Key "+(index+1)+": "+key.textContent);
     key.setAttribute("aria-pressed", String(index === deckKey));
@@ -601,7 +649,9 @@ function renderDeck() {
     const previous = action.value === original?.action ? original.target : undefined;
     target.replaceChildren(...(choices || []).map(value => new Option(value, value)));
     if (choices?.includes(previous)) target.value = previous;
+    timing.refresh();
   }
+  const timing = layoutTiming(action, original);
   action.onchange = updateTargets;
   updateTargets();
   function appendField(title, input) {
@@ -611,7 +661,56 @@ function renderDeck() {
   }
   appendField("Label", label);
   appendField("Action", action);
-  fields.append(targetLabel);
+  fields.append(targetLabel,timing.panel);
+  const fontSize = document.createElement("input");
+  fontSize.type = "number"; fontSize.min = "8"; fontSize.max = "48"; fontSize.step = "1";
+  fontSize.value = original?.font_size ?? 18;
+  appendField("Font size", fontSize);
+  const keyColors = {};
+  for (const [name, caption, fallback] of [
+    ["foreground","Text color","#f2f5f8"], ["background","Key background","#10141c"]
+  ]) {
+    const input = document.createElement("input");
+    input.type = "color";
+    input.value = original?.[name] ?? fallback;
+    appendField(caption, input);
+    keyColors[name] = input;
+  }
+  const steps = document.createElement("div");
+  const actionRows = [];
+  const addStep = document.createElement("button");
+  addStep.textContent = "Add action";
+  function addRow(spec = {}) {
+    if (actionRows.length >= 7) return;
+    const row = document.createElement("div");
+    const selector = document.createElement("select"), choice = document.createElement("select");
+    selector.setAttribute("aria-label", "Additional action");
+    choice.setAttribute("aria-label", "Additional action target");
+    selector.replaceChildren(...Object.entries(deckActions)
+      .filter(([value]) => deckTargets(value)?.length !== 0)
+      .map(([value, caption]) => new Option(caption, value)));
+    selector.value = spec.action || "auto";
+    const timing = layoutTiming(selector, spec);
+    function targets() {
+      const options = deckTargets(selector.value);
+      choice.hidden = options === null;
+      choice.replaceChildren(...(options || []).map(value => new Option(value,value)));
+      if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
+      timing.refresh();
+    }
+    selector.onchange = targets; targets();
+    const remove = document.createElement("button");
+    remove.textContent = "Remove action";
+    const entry = {row, selector, choice, spec, timing};
+    remove.onclick = () => {
+      actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
+    };
+    row.append("Then",selector,choice,timing.panel,remove);
+    steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
+  }
+  for (const spec of original?.then || []) addRow(spec);
+  addStep.onclick = () => addRow();
+  fields.append(steps,addStep);
   const apply = document.createElement("button");
   apply.textContent = original ? "Apply key" : "Add key";
   apply.onclick = () => {
@@ -620,11 +719,28 @@ function renderDeck() {
     if (!title || title.length > 32 || (choices && !choices.includes(target.value))) {
       return report(Error("Enter a label and select a valid target."));
     }
-    checkpoint();
+    const size = Number(fontSize.value);
+    if (!Number.isInteger(size) || size < 8 || size > 48) return report(Error("Use a font size from 8 to 48."));
+    const following = [];
+    for (const {selector,choice,spec,timing} of actionRows) {
+      const options = deckTargets(selector.value);
+      if (options && !options.includes(choice.value)) return report(Error("Select a target for each action."));
+      const step = selector.value === spec.action ? {...spec} : {};
+      step.action = selector.value;
+      if (options) step.target = choice.value;
+      else delete step.target;
+      if (!timing.write(step)) return;
+      following.push(step);
+    }
     const button = original?.action === action.value ? {...original} : {};
-    Object.assign(button, {label:title, action:action.value});
+    Object.assign(button, {label:title, action:action.value, font_size:size,
+      foreground:keyColors.foreground.value, background:keyColors.background.value});
+    if (following.length) button.then = following;
+    else delete button.then;
     if (choices) button.target = target.value;
     else delete button.target;
+    if (!timing.write(button)) return;
+    checkpoint();
     if (!documentData.controls) documentData.controls = {};
     if (!Object.hasOwn(documentData.controls, deckPage)) documentData.controls[deckPage] = [];
     documentData.controls[deckPage][deckKey] = button;
@@ -761,7 +877,7 @@ get("#deck-delete").onclick = () => {
   const map = documentData.controls;
   if (!map || !Object.hasOwn(map, deckPage) || (deckPage === "main" && Object.keys(map).length > 1)) return;
   if (Object.entries(map).some(([name, buttons]) => name !== deckPage &&
-      buttons.concat(dialActions(documentData.deck_dials?.[name]))
+      keyActions(buttons).concat(dialActions(documentData.deck_dials?.[name]))
         .some(button => button.action === "page" && button.target === deckPage))) {
     return report(Error("Update buttons that link to this page before deleting it."));
   }

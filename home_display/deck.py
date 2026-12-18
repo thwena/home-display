@@ -108,11 +108,16 @@ class Deck:
                     if rendered == (labels, strip):
                         continue
                     for index in range(deck.key_count()):
-                        image = PILHelper.create_key_image(deck, background="#10141c")
-                        text = labels[index] if index < len(labels) else ""
+                        label = labels[index] if index < len(labels) else ""
+                        if isinstance(label, tuple):
+                            text, foreground, background, size = label
+                            font = ImageFont.load_default(size=size)
+                        else:
+                            text, foreground, background = label, "#f2f5f8", "#10141c"
+                            font = ImageFont.load_default()
+                        image = PILHelper.create_key_image(deck, background=background)
                         ImageDraw.Draw(image).text((image.width / 2, image.height / 2), text,
-                                                   font=ImageFont.load_default(),
-                                                   fill="#f2f5f8", anchor="mm")
+                                                   font=font, fill=foreground, anchor="mm")
                         deck.set_key_image(index, PILHelper.to_native_key_format(deck, image))
                     if self.plus:
                         width, height = deck.touchscreen_image_format()["size"]
@@ -186,7 +191,13 @@ def attach(window, verify):
             else:
                 labels = ("PIN setup",)
         else:
-            labels = tuple(title for title, _ in window.actions[:key_count])
+            specs = (window.control_pages or {}).get(window.control_page)
+            if specs:
+                labels = tuple((spec["label"], spec.get("foreground", "#f2f5f8"),
+                                spec.get("background", "#10141c"), spec.get("font_size", 18))
+                               for spec in specs[:key_count])
+            else:
+                labels = tuple(title for title, _ in window.actions[:key_count])
         dials = {} if display.locked or display.sleeping else display.deck_dials.get(window.control_page, {})
         strip = tuple(dials.get(str(index), {}).get("label", "") for index in range(1, 5))
         deck.set_labels(labels, strip if deck.plus else ())

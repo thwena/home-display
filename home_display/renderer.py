@@ -369,7 +369,7 @@ class Window(QWidget):
         if self.display.locked:
             actions = [("Unlock demo" if self.demo else "Unlock", self.unlock)]
         elif self.control_pages:
-            actions = [(spec["label"], lambda spec=spec: self.control(spec))
+            actions = [(spec["label"], lambda spec=spec: self.run_key(spec))
                        for spec in self.control_pages[self.control_page]]
         elif self.more:
             actions = [("Diagnostics", self.toggle_diagnostics), ("Lock", self.lock),
@@ -396,10 +396,16 @@ class Window(QWidget):
             button.clicked.connect(action)
             self.controls.addWidget(button)
 
+    def run_key(self, spec):
+        for step in (spec, *spec.get("then", ())):
+            if self.display.locked or self.display.sleeping:
+                break
+            self.control(step)
+
     def control(self, spec):
         action = spec["action"]
         if action == "select":
-            self.select(spec["target"])
+            self.select(spec["target"], spec.get("duration", 30))
         elif action == "page":
             self.control_page = spec["target"]
             self.refresh()
@@ -432,9 +438,9 @@ class Window(QWidget):
                 self.setWindowTitle("Home Display — PIN rejected")
         self.refresh()
 
-    def select(self, page):
+    def select(self, page, duration=30):
         self.display.requests.pop("local-manual", None)
-        self.display.select("local-manual", page)
+        self.display.select("local-manual", page, duration=duration)
 
     def pin(self):
         self.display.pin(self.display.page())

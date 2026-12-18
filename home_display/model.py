@@ -80,14 +80,15 @@ class Display:
     def select(self, trigger, page, mode="manual", duration=30, priority=0):
         if not trigger or page not in self.pages or page == self.lock_page or mode not in PRIORITY:
             raise ValueError("Invalid view request")
-        if mode != "pinned" and not 0 < duration <= 86400:
+        indefinite = mode == "pinned" or (mode == "manual" and duration is None)
+        if not indefinite and (duration is None or not 0 < duration <= 86400):
             raise ValueError("Duration must be between 0 and 86400 seconds")
         if trigger in self.requests:
             self.active()
             if trigger in self.requests:
                 return False
         self._order += 1
-        expires = None if mode == "pinned" else self.clock() + duration
+        expires = None if indefinite else self.clock() + duration
         self.requests[trigger] = Request(trigger, page, mode, priority, expires, self._order)
         return True
 

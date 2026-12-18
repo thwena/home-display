@@ -148,8 +148,25 @@ def parse(document, *, allow_legacy_ids=False):
         for name, buttons in controls.items():
             if not isinstance(name, str) or not name or not isinstance(buttons, list) or not 1 <= len(buttons) <= deck_rows * deck_columns:
                 raise ValueError("Invalid control page")
-        for button in [*dial_actions, *(button for buttons in controls.values() for button in buttons)]:
+        actions = list(dial_actions)
+        for buttons in controls.values():
+            for button in buttons:
+                validate_appearance({key: button[key] for key in ("foreground", "background") if key in button})
+                font_size = button.get("font_size", 18)
+                if type(font_size) is not int or not 8 <= font_size <= 48:
+                    raise ValueError("Invalid key font size")
+                following = button.get("then", [])
+                if not isinstance(following, list) or len(following) > 7:
+                    raise ValueError("A key supports up to eight actions")
+                actions.append(button)
+                for step in following:
+                    if not isinstance(step, dict) or "then" in step:
+                        raise ValueError("Invalid key action step")
+                    actions.append(dict(step, label=button["label"]))
+        for button in actions:
             action = button["action"]
+            if action == "select" and button.get("duration") is not None:
+                duration(button["duration"])
             if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
                     or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
                                    "restore", *MODULES["countdown"].actions, *MODULES["announcements"].actions}
