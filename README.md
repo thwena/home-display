@@ -48,7 +48,7 @@ GStreamer source. Decoders are shared by source and selected quality, and
 inactive decoders stop after the configured grace period. Diagnostics show
 the decoder elements reported by GStreamer.
 
-For a physical Stream Deck use `--usb-deck` and install the optional
+For a physical Stream Deck enable the `streamdeck` module and install the optional
 `deck` dependencies in the environment used to run the app. The Linux user
 session needs access to the device via your distribution's HID rules.
 The local PIN uses eight to 32 presses on keys 1–6. The keypad shows the
@@ -204,8 +204,8 @@ The config's `modules` list selects `clock`, `date`, `camera`, `streamdeck`,
 from their widgets and stream settings. A legacy `lock_page` preserves locked
 startup. A clock-only layout can omit it. Layouts with camera widgets remain
 private even when no dedicated lock page is configured. Disabled widgets
-remain in the layout and are skipped at runtime. Restart after changing the
-physical Stream Deck selection.
+remain in the layout and are skipped at runtime. A layout reload attaches or detaches the physical Stream Deck when its
+module selection changes.
 
 ```bash
 home-display --config display.yaml modules status

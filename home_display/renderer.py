@@ -458,19 +458,37 @@ def run(display, registry, video, options, gap=8, verify=None, bridge=None, cont
     app = QApplication([])
     if options.fullscreen and not options.demo:
         app.setOverrideCursor(QCursor(Qt.CursorShape.BlankCursor))
-    window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini" or options.usb_deck, verify, controls)
-    deck = None
-    if options.usb_deck:
-        from .deck import attach
-        try:
-            deck = attach(window, verify)
-        except (ImportError, OSError, RuntimeError, ValueError):
-            display.module_failures["streamdeck"] = "Stream Deck initialization failed"
+    window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini", verify, controls)
+    detach_deck = None
+
+    def sync_deck():
+        nonlocal detach_deck
+        enabled = not options.demo and "streamdeck" in display.enabled
+        if not enabled and detach_deck is not None:
+            detach_deck()
+            detach_deck = None
+        if enabled and detach_deck is None:
+            from .modules import MODULES
+            if MODULES["streamdeck"].missing():
+                display.module_failures["streamdeck"] = "Install StreamDeck and Pillow"
+            else:
+                from .deck import attach
+                try:
+                    detach_deck = attach(window, verify)
+                except (ImportError, OSError, RuntimeError, ValueError):
+                    display.module_failures["streamdeck"] = "Stream Deck initialization failed"
+        window.deck = detach_deck is not None or options.demo and options.streamdeck == "mini"
+
+    def apply_controls(updated_controls):
+        sync_deck()
+        window.set_controls(updated_controls)
+
+    apply_controls(controls)
     if bridge:
         window.canvas.timer.timeout.connect(bridge.drain)
     if not options.demo:
         from .reload import ConfigReload
-        reload = ConfigReload(options.config, display, video, window.canvas, window.set_controls, options.credentials)
+        reload = ConfigReload(options.config, display, video, window.canvas, apply_controls, options.credentials)
         reload_timer = QTimer(window)
         reload_timer.timeout.connect(reload.poll)
         reload_timer.start(1000)
@@ -489,5 +507,5 @@ def run(display, registry, video, options, gap=8, verify=None, bridge=None, cont
     finally:
         controller.close()
         display.lock()
-        if deck:
-            deck.close()
+        if detach_deck is not None:
+            detach_deck()

@@ -182,10 +182,8 @@ def execute(opts):
         output_path = opts.state_dir / "output.json"
         output = Output(**json.loads(output_path.read_text())) if output_path.exists() else cfg.output
         prepare_environment(output)
-        opts.usb_deck = opts.usb_deck or "streamdeck" in display.enabled
-        if opts.usb_deck and MODULES["streamdeck"].missing():
-            display.module_failures["streamdeck"] = "Install StreamDeck and Pillow"
-            opts.usb_deck = False
+        if opts.usb_deck and "streamdeck" not in display.enabled:
+            raise ValueError("--usb-deck requires the streamdeck module in the layout")
         verify = PinVerifier(opts.state_dir)
         pin_path = opts.state_dir / "pinned-layout"
 

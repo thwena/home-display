@@ -58,6 +58,9 @@ class Display:
     def on_lock(self, callback):
         self._lock_callbacks.append(callback)
 
+    def remove_lock_callback(self, callback):
+        self._lock_callbacks.remove(callback)
+
     def lock(self):
         self.locked = self.privacy
         for callback in self._lock_callbacks:

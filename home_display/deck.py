@@ -128,10 +128,11 @@ class Deck:
 
 def attach(window, verify):
     display = window.display
-    deck = Deck()
     keypad = Keypad(verify, lambda check: (display.unlock_local(check), window.refresh()))
     keypad.length = verify.record().get("length", 0)
-    display.on_lock(keypad.clear)
+    deck = Deck()
+    clear = keypad.clear
+    display.on_lock(clear)
 
     def deck_event(index, pressed, when):
         if display.locked:
@@ -154,4 +155,10 @@ def attach(window, verify):
         deck.drain(deck_event)
 
     window.canvas.timer.timeout.connect(deck_tick)
-    return deck
+    def detach():
+        window.canvas.timer.timeout.disconnect(deck_tick)
+        display.remove_lock_callback(clear)
+        keypad.clear()
+        deck.close()
+
+    return detach
