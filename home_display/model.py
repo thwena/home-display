@@ -21,7 +21,11 @@ class Tile:
 
     @property
     def global_overlay(self):
-        return self.kind in {"text", "countdown"} and self.settings.get("all_pages", False)
+        return self.kind in {"text", "countdown", "camera"} and self.settings.get("all_pages", False)
+
+    @property
+    def camera_visible_by_default(self):
+        return self.settings.get("show_by_default", not self.global_overlay)
 
     @property
     def global_announcement(self):
@@ -74,6 +78,30 @@ class Display:
     _save_pin: object = field(default=None, init=False)
     _countdown_view_orders: dict[str, int] = field(default_factory=dict, init=False)
     _lock_callbacks: list = field(default_factory=list, init=False)
+    camera_visibility: dict[str, bool] = field(default_factory=dict, init=False)
+    pending_sequences: dict = field(default_factory=dict, init=False)
+
+    def start_sequence(self, key, steps, apply):
+        if key not in self.pending_sequences and len(self.pending_sequences) >= 32:
+            raise ValueError("Too many pending action sequences")
+        self.pending_sequences[key] = self.clock(), iter(steps), apply
+        self.advance_sequence(key)
+
+    def advance_sequence(self, key):
+        deadline, steps, apply = self.pending_sequences[key]
+        if self.clock() < deadline:
+            return
+        try:
+            for step in steps:
+                if step["action"] == "wait":
+                    self.pending_sequences[key] = self.clock() + step["seconds"], steps, apply
+                    return
+                if apply(step) is False:
+                    break
+        except Exception:
+            self.pending_sequences.pop(key, None)
+            raise
+        self.pending_sequences.pop(key, None)
 
     def on_lock(self, callback):
         self._lock_callbacks.append(callback)
@@ -151,6 +179,9 @@ class Display:
 
     def tick_content(self):
         self.content.tick(self.return_from_countdown, self.finish_countdown)
+        for key in tuple(self.pending_sequences):
+            if key in self.pending_sequences:
+                self.advance_sequence(key)
 
     def return_from_countdown(self, target, page):
         if self._countdown_view_orders.pop(target, None) != self._order:
@@ -160,6 +191,20 @@ class Display:
         self.requests.pop("local-manual", None)
         self.select("local-manual", page, duration=None)
 
+    def camera_visible(self, tile):
+        return self.camera_visibility.get(tile.id, tile.camera_visible_by_default)
+
+    def overlay_visible(self, tile, registry):
+        if not tile.global_overlay or not registry.allows(tile.kind, self.locked):
+            return False
+        if self.locked and not tile.settings.get("show_when_locked", False):
+            return False
+        if tile.kind == "camera":
+            return self.camera_visible(tile)
+        if tile.global_announcement:
+            return tile.id in self.content.messages
+        return self.content.countdown_visible(tile.id)
+
     def visible(self, registry):
         if self.sleeping:
             return ()
@@ -167,13 +212,12 @@ class Display:
         local = tuple(
             tile for tile in sorted(self.pages[page], key=lambda tile: tile.layer)
             if not tile.global_overlay and registry.allows(tile.kind, self.locked)
+            and (tile.kind != "camera"
+                 or self.camera_visible(tile))
         )
         overlays = (
             tile for name, tiles in self.pages.items() if name != self.lock_page
-            for tile in tiles if tile.global_overlay and registry.allows(tile.kind, False)
-            and (not self.locked or tile.settings.get("show_when_locked", False))
-            and (tile.id in self.content.messages if tile.global_announcement
-                 else self.content.countdown_visible(tile.id))
+            for tile in tiles if self.overlay_visible(tile, registry)
         )
         return local + tuple(sorted(overlays, key=lambda tile: tile.layer))
 
@@ -187,12 +231,20 @@ class Display:
                           for tile in tiles if tile.kind == "countdown" and tile.id == countdown_id), None)
         if countdown is None:
             return
-        for step in countdown.settings.get("expiry_actions", ()):
+        def apply(step):
             try:
                 apply_expiry_action(self, step)
             except ValueError:
                 # A configured module can become unavailable at runtime.
-                continue
+                pass
+
+        steps = countdown.settings.get("expiry_actions", ())
+        if steps:
+            try:
+                self.start_sequence(("countdown", countdown_id), steps, apply)
+            except ValueError:
+                # Keep rendering if the delayed-action queue is full.
+                pass
 
     def announce_countdown_expiry(self, countdown_id):
         if not {"countdown", "announcements"} <= self.enabled:

@@ -409,6 +409,20 @@ announcements, and it stays hidden until triggered. A sleeping display
 hides all announcements. Countdown expiry announcements use unlocked-only
 targets.
 
+### Wait between actions
+
+Use **Wait** in Stream Deck key and Plus dial sequences or in countdown expiry
+actions. The next step runs after the configured delay. The display and other
+controls continue to run during the wait.
+
+API clients can post an ordered sequence to `/v1/actions/sequence` using a token
+with control access. The endpoint returns when the sequence is accepted.
+For example:
+
+```json
+{"steps":[{"action":"camera.show","target":"door-overlay"},{"action":"wait","seconds":10},{"action":"camera.hide","target":"door-overlay"}]}
+```
+
 ## Home Assistant features and web access
 
 The HTTPS listener can serve three independent modules:

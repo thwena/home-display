@@ -10,7 +10,8 @@ body{font:16px system-ui;background:#10141c;color:#f2f5f8;margin:2rem;max-width:
 button,select,input,textarea{font:inherit;margin:.3rem;background:#242d3b;color:inherit;border:1px solid #586679;padding:.35rem}
 #board{position:relative;width:min(100%,900px);aspect-ratio:16/9;background:#1b2331;
 background-image:linear-gradient(to right,#374554 1px,transparent 1px),linear-gradient(to bottom,#374554 1px,transparent 1px);
-background-size:5% 5%;touch-action:none}
+background-size:var(--grid-size,5%) var(--grid-size,5%);touch-action:none}
+#board[data-snap="0"]{background-image:none}
 .tile{position:absolute;box-sizing:border-box;background:#275d70;border:1px solid #a5e7dc;padding:.5rem;overflow:hidden;cursor:move}
 .handle{position:absolute;right:0;bottom:0;background:#a5e7dc;width:14px;height:14px;cursor:nwse-resize}
 textarea{box-sizing:border-box;display:block;width:100%;min-height:18em}
@@ -58,7 +59,11 @@ select,input{max-width:100%}
 <button id="copy-page">Duplicate page</button><button id="delete-page">Delete page</button>
 <button id="default-page">Set as startup</button></div>
 <div class="toolbar"><label>Type <select id="kind"></select></label><button id="add-widget">Add widget</button>
-<button id="preset">Even grid</button></div>
+<button id="preset">Even grid</button>
+<label>Grid snap <select id="grid-snap">
+<option value="0">Off</option><option value="0.01">1%</option>
+<option value="0.025">2.5%</option><option value="0.05" selected>5%</option><option value="0.1">10%</option>
+</select></label></div>
 <div id="board" aria-label="Layout geometry preview"></div>
 <div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
 <button id="rename-widget">Rename label</button><button id="change-id">Change ID</button><button id="copy-widget">Duplicate widget</button>
@@ -137,7 +142,8 @@ function restore(from,to) {
 }
 const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
-  ["left","right","press"].map(event => dial[event]).filter(Boolean));
+  ["left","right","press"].map(event => dial[event]).filter(Boolean)
+    .flatMap(step => [step, ...(step.then || [])]));
 const keyActions = buttons => buttons.flatMap(button => [button, ...(button.then || [])]);
 const controls = (tiles = allTiles()) => keyActions(Object.values(documentData.controls || {}).flat())
   .concat(Object.values(documentData.deck_dials || {}).flatMap(dialActions),
@@ -305,7 +311,7 @@ get("#change-id").onclick = () => {
   checkpoint();
   tile.id = id;
   // Leave shared legacy targets pointing to the remaining widget.
-  const prefix = {text:"announcement.",countdown:"countdown."}[tile.kind];
+  const prefix = {text:"announcement.",countdown:"countdown.",camera:"camera."}[tile.kind];
   if (prefix && !allTiles().some(t => t.kind === tile.kind && t.id === old)) {
     if (tile.kind === "text") for (const other of allTiles()) {
       if (other.settings?.expiry_announcement === old) other.settings.expiry_announcement = id;
@@ -456,6 +462,8 @@ function renderClockSettings() {
     property("fit","Fit",["contain","cover"],"contain");
     property("quality","Stream",["auto","main","sub"],"auto");
     toggle("show_label","Show camera label",true);
+    toggle("all_pages","All unlocked pages",false);
+    toggle("show_by_default","Show camera by default",!settings.all_pages);
     return;
   }
   if (tile.kind === "diagnostics") return;
@@ -633,13 +641,14 @@ const deckActions = {
   "countdown.start":"Start countdown", "countdown.pause":"Pause countdown",
   "countdown.resume":"Resume countdown", "countdown.stop":"Stop countdown",
   "countdown.reset":"Reset countdown", "announcement.show":"Show announcement",
-  "announcement.clear":"Clear announcement"
+  "announcement.clear":"Clear announcement",
+  "camera.show":"Show camera", "camera.hide":"Hide camera"
 };
 function deckTargets(action) {
   if (action === "select") return Object.keys(documentData.pages).filter(name => name !== documentData.lock_page);
   if (action === "page") return Object.keys(documentData.controls || {});
   if (action.includes(".")) {
-    const kind = action.startsWith("countdown.") ? "countdown" : "text";
+    const kind = {camera:"camera",countdown:"countdown",announcement:"text"}[action.split(".")[0]];
     return [...new Set(allTiles().filter(tile => tile.kind === kind).map(tile => tile.id))];
   }
   return null;
@@ -712,8 +721,9 @@ function renderExpiryActions(fields, tile, settings) {
       .flatMap(([, widgets]) => widgets.filter(widget => widget.kind === kind
         && (action !== "countdown.start" || widget.settings?.duration > 0)).map(widget => widget.id));
   }
-  const actions = Object.entries(deckActions).filter(([action]) =>
-    (["select","auto","lock"].includes(action) || action.includes(".")) && targets(action)?.length !== 0);
+  const actions = Object.entries({...deckActions,wait:"Wait"}).filter(([action]) =>
+    (["select","auto","lock","wait"].includes(action) || /^(announcement|countdown)[.]/.test(action))
+      && targets(action)?.length !== 0);
   for (const [index, step] of steps.entries()) {
     const row = document.createElement("fieldset");
     const title = document.createElement("legend");
@@ -730,6 +740,7 @@ function renderExpiryActions(fields, tile, settings) {
     action.replaceChildren(...actions.map(([value,label]) => new Option(label,value)));
     action.value = step.action;
     field("Action", action, () => {
+      if (action.value === "wait") return saveStep({action:"wait",seconds:5});
       const target = targets(action.value)?.[0];
       saveStep(target === undefined ? {action:action.value} : {action:action.value,target});
     });
@@ -739,6 +750,12 @@ function renderExpiryActions(fields, tile, settings) {
       target.replaceChildren(...choices.map(value => new Option(value,value)));
       target.value = step.target;
       field("Target", target, () => saveStep({...step,target:target.value}));
+    }
+    if (step.action === "wait") {
+      const seconds = document.createElement("input");
+      seconds.type = "number"; seconds.min = ".001"; seconds.max = "86400"; seconds.step = "any";
+      seconds.required = true; seconds.value = step.seconds;
+      field("Wait (s)",seconds,() => saveStep({...step,seconds:seconds.valueAsNumber}));
     }
     if (step.action === "announcement.show") {
       const message = announcementFields(action, step);
@@ -760,6 +777,81 @@ function renderExpiryActions(fields, tile, settings) {
   add.onclick = () => update([...steps,{action:"auto"}]);
   group.append(add);
   fields.append(group);
+}
+function waitFields(action, spec) {
+  const input = document.createElement("input"), label = document.createElement("label");
+  input.type = "number"; input.min = ".001"; input.max = "86400"; input.step = "any";
+  input.required = true; input.value = spec?.action === "wait" ? spec.seconds ?? 5 : 5;
+  label.append("Wait (s)",input);
+  return {label, refresh() { label.hidden = action.value !== "wait"; }, write(step) {
+    if (step.action !== "wait") return true;
+    if (!input.reportValidity()) return false;
+    step.seconds = input.valueAsNumber;
+    return true;
+  }};
+}
+function followupFields(panel, initial) {
+  const steps = document.createElement("div");
+  const actionRows = [];
+  const addStep = document.createElement("button");
+  addStep.textContent = "Add action";
+  function addRow(spec = {}) {
+    if (actionRows.length >= 7) return;
+    const row = document.createElement("div");
+    const selector = document.createElement("select"), choice = document.createElement("select");
+    selector.setAttribute("aria-label", "Additional action");
+    choice.setAttribute("aria-label", "Additional action target");
+    selector.replaceChildren(...Object.entries({...deckActions,wait:"Wait"})
+      .filter(([value]) => deckTargets(value)?.length !== 0)
+      .map(([value, caption]) => new Option(caption, value)));
+    selector.value = spec.action || "auto";
+    const timing = layoutTiming(selector, spec);
+    const announcement = announcementFields(selector, spec);
+    const wait = document.createElement("input"), waitLabel = document.createElement("label");
+    wait.type = "number"; wait.min = ".001"; wait.max = "86400"; wait.step = "any";
+    wait.required = true; wait.value = spec.action === "wait" ? spec.seconds ?? 5 : 5;
+    waitLabel.append("Wait (s)",wait);
+    function targets() {
+      const options = deckTargets(selector.value);
+      choice.hidden = options === null;
+      choice.replaceChildren(...(options || []).map(value => new Option(value,value)));
+      if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
+      timing.refresh();
+      announcement.refresh();
+      waitLabel.hidden = selector.value !== "wait";
+    }
+    selector.onchange = targets; targets();
+    const remove = document.createElement("button");
+    remove.textContent = "Remove action";
+    const entry = {row, selector, choice, spec, timing, announcement, wait};
+    remove.onclick = () => {
+      actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
+    };
+    row.append("Then",selector,choice,timing.panel,announcement.panel,waitLabel,remove);
+    steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
+  }
+  for (const spec of initial) addRow(spec);
+  addStep.onclick = () => addRow();
+  panel.append(steps,addStep);
+  return () => {
+    const following = [];
+    for (const {selector,choice,spec,timing,announcement,wait} of actionRows) {
+      if (selector.value === "wait") {
+        if (!wait.reportValidity()) return null;
+        following.push({action:"wait",seconds:wait.valueAsNumber});
+        continue;
+      }
+      const options = deckTargets(selector.value);
+      if (options && !options.includes(choice.value)) { report(Error("Select a target for each action.")); return null; }
+      const step = selector.value === spec.action ? {...spec} : {};
+      step.action = selector.value;
+      if (options) step.target = choice.value;
+      else delete step.target;
+      if (!timing.write(step) || !announcement.write(step)) return null;
+      following.push(step);
+    }
+    return following;
+  };
 }
 function renderDeck() {
   const picker = get("#deck-model");
@@ -808,7 +900,7 @@ function renderDeck() {
   label.maxLength = 32;
   label.required = true;
   const action = document.createElement("select");
-  action.replaceChildren(...Object.entries(deckActions)
+  action.replaceChildren(...Object.entries({...deckActions,wait:"Wait"})
     .filter(([value]) => deckTargets(value)?.length !== 0)
     .map(([value, caption]) => new Option(caption, value)));
   action.value = original?.action || "auto";
@@ -824,9 +916,11 @@ function renderDeck() {
     if (choices?.includes(previous)) target.value = previous;
     timing.refresh();
     announcement.refresh();
+    wait.refresh();
   }
   const timing = layoutTiming(action, original);
   const announcement = announcementFields(action, original);
+  const wait = waitFields(action, original);
   action.onchange = updateTargets;
   updateTargets();
   function appendField(title, input) {
@@ -836,7 +930,7 @@ function renderDeck() {
   }
   appendField("Label", label);
   appendField("Action", action);
-  fields.append(targetLabel,timing.panel,announcement.panel);
+  fields.append(targetLabel,timing.panel,announcement.panel,wait.label);
   const fontSize = document.createElement("input");
   fontSize.type = "number"; fontSize.min = "8"; fontSize.max = "48"; fontSize.step = "1";
   fontSize.value = original?.font_size ?? 18;
@@ -851,43 +945,7 @@ function renderDeck() {
     appendField(caption, input);
     keyColors[name] = input;
   }
-  const steps = document.createElement("div");
-  const actionRows = [];
-  const addStep = document.createElement("button");
-  addStep.textContent = "Add action";
-  function addRow(spec = {}) {
-    if (actionRows.length >= 7) return;
-    const row = document.createElement("div");
-    const selector = document.createElement("select"), choice = document.createElement("select");
-    selector.setAttribute("aria-label", "Additional action");
-    choice.setAttribute("aria-label", "Additional action target");
-    selector.replaceChildren(...Object.entries(deckActions)
-      .filter(([value]) => deckTargets(value)?.length !== 0)
-      .map(([value, caption]) => new Option(caption, value)));
-    selector.value = spec.action || "auto";
-    const timing = layoutTiming(selector, spec);
-    const announcement = announcementFields(selector, spec);
-    function targets() {
-      const options = deckTargets(selector.value);
-      choice.hidden = options === null;
-      choice.replaceChildren(...(options || []).map(value => new Option(value,value)));
-      if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
-      timing.refresh();
-      announcement.refresh();
-    }
-    selector.onchange = targets; targets();
-    const remove = document.createElement("button");
-    remove.textContent = "Remove action";
-    const entry = {row, selector, choice, spec, timing, announcement};
-    remove.onclick = () => {
-      actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
-    };
-    row.append("Then",selector,choice,timing.panel,announcement.panel,remove);
-    steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
-  }
-  for (const spec of original?.then || []) addRow(spec);
-  addStep.onclick = () => addRow();
-  fields.append(steps,addStep);
+  const readFollowing = followupFields(fields, original?.then || []);
   const apply = document.createElement("button");
   apply.textContent = original ? "Apply key" : "Add key";
   apply.onclick = () => {
@@ -898,17 +956,8 @@ function renderDeck() {
     }
     const size = Number(fontSize.value);
     if (!Number.isInteger(size) || size < 8 || size > 48) return report(Error("Use a font size from 8 to 48."));
-    const following = [];
-    for (const {selector,choice,spec,timing,announcement} of actionRows) {
-      const options = deckTargets(selector.value);
-      if (options && !options.includes(choice.value)) return report(Error("Select a target for each action."));
-      const step = selector.value === spec.action ? {...spec} : {};
-      step.action = selector.value;
-      if (options) step.target = choice.value;
-      else delete step.target;
-      if (!timing.write(step) || !announcement.write(step)) return;
-      following.push(step);
-    }
+    const following = readFollowing();
+    if (!following) return;
     const button = original?.action === action.value ? {...original} : {};
     Object.assign(button, {label:title, action:action.value, font_size:size,
       foreground:keyColors.foreground.value, background:keyColors.background.value});
@@ -916,7 +965,7 @@ function renderDeck() {
     else delete button.then;
     if (choices) button.target = target.value;
     else delete button.target;
-    if (!timing.write(button) || !announcement.write(button)) return;
+    if (!timing.write(button) || !announcement.write(button) || !wait.write(button)) return;
     checkpoint();
     if (!documentData.controls) documentData.controls = {};
     if (!Object.hasOwn(documentData.controls, deckPage)) documentData.controls[deckPage] = [];
@@ -970,17 +1019,19 @@ function renderDials(visible) {
   const mappings = {};
   for (const [event, title] of [["left","Turn left"],["right","Turn right"],["press","Press"]]) {
     const action = document.createElement("select"), target = document.createElement("select");
-    action.replaceChildren(new Option("Unassigned",""), ...Object.entries(deckActions)
+    action.replaceChildren(new Option("Unassigned",""), ...Object.entries({...deckActions,wait:"Wait"})
       .filter(([value]) => deckTargets(value)?.length !== 0)
       .map(([value, caption]) => new Option(caption,value)));
     action.value = original[event]?.action || "";
     field(title, action);
     field(title+" target", target);
     const announcement = announcementFields(action, original[event]);
-    panel.append(announcement.panel);
+    const wait = waitFields(action, original[event]);
+    panel.append(announcement.panel,wait.label);
     const update = () => {
       const choices = deckTargets(action.value);
       announcement.refresh();
+      wait.refresh();
       target.disabled = !choices;
       target.replaceChildren(...(choices || []).map(value => new Option(value,value)));
       if (action.value === original[event]?.action && choices?.includes(original[event].target)) {
@@ -989,13 +1040,16 @@ function renderDials(visible) {
     };
     action.onchange = update;
     update();
-    mappings[event] = {action,target,announcement};
+    const following = document.createElement("div");
+    panel.append(following);
+    const readFollowing = followupFields(following, original[event]?.then || []);
+    mappings[event] = {action,target,announcement,readFollowing,wait};
   }
   const apply = document.createElement("button");
   apply.textContent = "Apply dial";
   apply.onclick = () => {
     const dial = {label:label.value.trim()};
-    for (const [event, {action,target,announcement}] of Object.entries(mappings)) {
+    for (const [event, {action,target,announcement,readFollowing,wait}] of Object.entries(mappings)) {
       if (!action.value) continue;
       const choices = deckTargets(action.value);
       if (choices && !choices.includes(target.value)) return report(Error("Select a valid dial target."));
@@ -1003,7 +1057,11 @@ function renderDials(visible) {
       assignment.action = action.value;
       if (choices) assignment.target = target.value;
       else delete assignment.target;
-      if (!announcement.write(assignment)) return;
+      if (!announcement.write(assignment) || !wait.write(assignment)) return;
+      const steps = readFollowing();
+      if (!steps) return;
+      if (steps.length) assignment.then = steps;
+      else delete assignment.then;
       dial[event] = assignment;
     }
     if (Object.keys(dial).length > 1 && (!dial.label || dial.label.length > 32)) {
@@ -1137,16 +1195,35 @@ function draw() {
   if (activeView === "cameras") renderCameras();
 }
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
-const snap = n => Math.round(n*20)/20;
+const gridSnap = get("#grid-snap");
+const gridPreference = "home-display.grid-snap";
+try {
+  const saved = localStorage.getItem(gridPreference);
+  if ([...gridSnap.options].some(option => option.value === saved)) gridSnap.value = saved;
+} catch { /* Browser storage is optional. */ }
+function updateGrid() {
+  board.dataset.snap = gridSnap.value;
+  board.style.setProperty("--grid-size",Number(gridSnap.value)*100+"%");
+}
+gridSnap.onchange = () => {
+  updateGrid();
+  try { localStorage.setItem(gridPreference,gridSnap.value); }
+  catch { /* Keep the selected grid for this session. */ }
+};
+updateGrid();
+function snap(value, step) {
+  return step ? Math.round(value/step)*step : value;
+}
 board.onpointermove = event => {
   if (!drag) return;
   if (!drag.changed) {checkpoint(); drag.changed = true;}
   const dx = (event.clientX-drag.start[0])/board.clientWidth;
   const dy = (event.clientY-drag.start[1])/board.clientHeight;
   const [x,y,w,h] = drag.rect;
+  const step = Number(gridSnap.value), minimum = Math.min(.05,step || .01);
   current()[drag.index].rect = drag.resize ?
-    [x,y,clamp(snap(w+dx),.05,1-x),clamp(snap(h+dy),.05,1-y)] :
-    [clamp(snap(x+dx),0,1-w),clamp(snap(y+dy),0,1-h),w,h];
+    [x,y,clamp(snap(w+dx,step),minimum,1-x),clamp(snap(h+dy,step),minimum,1-y)] :
+    [clamp(snap(x+dx,step),0,1-w),clamp(snap(y+dy,step),0,1-h),w,h];
   draw();
 };
 board.onlostpointercapture = () => { drag = undefined; syncYaml(); };

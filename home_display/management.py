@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from .capabilities import apply_content, capabilities
 from .config import atomic_write
 from .modules import status as module_status
+from .modules.content import duration as valid_duration
 from .outputs import Output
 
 
@@ -68,6 +69,10 @@ class Action(BaseModel):
     seconds: float | None = None
     text: str | None = Field(default=None, max_length=4096)
     expires: float | None = None
+
+
+class ActionSequence(BaseModel):
+    steps: list[Action] = Field(min_length=1, max_length=8)
 
 
 class EntityStates(BaseModel):
@@ -210,10 +215,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         response.headers["Cache-Control"] = "no-store"
         return await bridge.call(status)
 
-    @app.post("/v1/actions")
-    async def action(body: Action, request: Request):
-        require_control_api()
-        actor, scope, _, _ = authorize(request, write=True)
+    def validate_action(body, scope):
         if scope == "browser-viewer":
             raise HTTPException(403, "Viewer role cannot control the display")
         if body.action == "unlock":
@@ -221,38 +223,83 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         if body.mode == "emergency" and scope not in {"emergency", "browser", "browser-admin"}:
             raise HTTPException(403, "Emergency requests require a separate scope")
 
-        def apply():
-            require_control_api()
-            if body.action not in capabilities(display)["actions"]:
-                raise HTTPException(403, "Action unavailable")
-            if "." in body.action:
-                apply_content(display, body.action, body.target, body.seconds, body.text, body.expires)
-            elif body.action == "blank":
-                display.sleeping = True
-                display.lock()
-            elif body.action == "restore":
-                display.wake()
-            elif body.action == "lock":
-                display.lock()
-            elif body.action == "auto":
-                display.resume()
-            elif body.action == "diagnostics":
-                display.diagnostics = not display.diagnostics
+    def apply_action(body, actor):
+        require_control_api()
+        if body.action not in capabilities(display)["actions"]:
+            raise HTTPException(403, "Action unavailable")
+        if "." in body.action:
+            apply_content(display, body.action, body.target, body.seconds, body.text, body.expires)
+        elif body.action == "blank":
+            display.sleeping = True
+            display.lock()
+        elif body.action == "restore":
+            display.wake()
+        elif body.action == "lock":
+            display.lock()
+        elif body.action == "auto":
+            display.resume()
+        elif body.action == "diagnostics":
+            display.diagnostics = not display.diagnostics
+        else:
+            mode = "pinned" if body.action == "pin" else body.mode
+            if body.action == "select" and mode == "pinned":
+                raise ValueError("Use the pin action")
+            prefix = "pin" if mode == "pinned" else body.trigger or secrets.token_hex(8)
+            trigger = f"{actor}/{prefix}"
+            if mode == "pinned":
+                display.pin(body.layout)
             else:
-                mode = "pinned" if body.action == "pin" else body.mode
-                if body.action == "select" and mode == "pinned":
-                    raise ValueError("Use the pin action")
-                prefix = "pin" if mode == "pinned" else body.trigger or secrets.token_hex(8)
-                trigger = f"{actor}/{prefix}"
-                if mode == "pinned":
-                    display.pin(body.layout)
-                else:
-                    display.select(trigger, body.layout, mode, body.duration, body.priority)
+                display.select(trigger, body.layout, mode, body.duration, body.priority)
+
+    @app.post("/v1/actions")
+    async def action(body: Action, request: Request):
+        require_control_api()
+        actor, scope, _, _ = authorize(request, write=True)
+        validate_action(body, scope)
+
+        def apply():
+            apply_action(body, actor)
             return status()
 
         result = await bridge.call(apply)
         store.audit(actor, body.action)
         return result
+
+    @app.post("/v1/actions/sequence")
+    async def action_sequence(body: ActionSequence, request: Request):
+        require_control_api()
+        actor, scope, token, _ = authorize(request, write=True)
+        for step in body.steps:
+            validate_action(step, scope)
+            if step.action == "wait":
+                try:
+                    valid_duration(step.seconds)
+                except ValueError:
+                    raise HTTPException(400, "Wait must be above 0 and at most 86400 seconds") from None
+
+        steps = [{"action": step.action, "seconds": step.seconds, "body": step} for step in body.steps]
+
+        def enqueue():
+            require_control_api()
+            actions = capabilities(display)["actions"]
+            if any(step.action != "wait" and step.action not in actions for step in body.steps):
+                raise HTTPException(403, "Action unavailable")
+
+            def apply(step):
+                if not store.access(token):
+                    return False
+                try:
+                    apply_action(step["body"], actor)
+                except (ValueError, HTTPException):
+                    store.audit(actor, "action-sequence-failed")
+                    return False
+                store.audit(actor, step["action"])
+                return True
+
+            display.start_sequence(("api", secrets.token_hex(8)), steps, apply)
+            return {"accepted": True}
+
+        return await bridge.call(enqueue)
 
     @app.get("/v1/capabilities")
     async def discover(request: Request):

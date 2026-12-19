@@ -58,16 +58,18 @@ class Deck:
         self.input = Queue(32)
         self.lock = Lock()
         self.generation = 0
+        self.input_context = None
         self.labels = ()
         self.thread = Thread(target=self.run, daemon=True)
         self.thread.start()
 
-    def set_labels(self, labels, strip=()):
+    def set_labels(self, labels, strip=(), *, input_context=None):
         with self.lock:
-            if (labels, strip) != (self.labels, self.strip):
+            if input_context != self.input_context:
                 self.generation += 1
-                self.labels = labels
-                self.strip = strip
+                self.input_context = input_context
+            self.labels = labels
+            self.strip = strip
 
     def run(self):
         from PIL import Image, ImageDraw, ImageFont
@@ -159,8 +161,8 @@ class Deck:
                 break
             with self.lock:
                 current = self.generation
-            if current == generation:
-                callback(kind, index, value, when)
+            if current == generation and callback(kind, index, value, when) is False:
+                break
 
 
 def attach(window, verify):
@@ -179,13 +181,18 @@ def attach(window, verify):
             if not display.locked and not display.sleeping:
                 dial = display.deck_dials.get(window.control_page, {}).get(str(index + 1), {})
                 if pressed in dial:
-                    window.control(dial[pressed])
+                    window.run_key(dial[pressed])
             return
         if display.locked:
             if keypad.length:
                 keypad.key(index, pressed, when)
         elif pressed and index < min(len(window.actions), key_count):
             window.actions[index][1]()
+
+    def input_context():
+        if display.locked or display.sleeping:
+            return display.locked, display.sleeping
+        return window.control_page, id(window.control_pages), window.more
 
     def deck_tick():
         keypad.refresh()
@@ -207,8 +214,14 @@ def attach(window, verify):
                 labels = tuple(title for title, _ in window.actions[:key_count])
         dials = {} if display.locked or display.sleeping else display.deck_dials.get(window.control_page, {})
         strip = tuple(dials.get(str(index), {}).get("label", "") for index in range(1, 5))
-        deck.set_labels(labels, strip if deck.plus else ())
-        deck.drain(deck_event)
+        context = input_context()
+        deck.set_labels(labels, strip if deck.plus else (), input_context=context)
+
+        def dispatch(kind, index, pressed, when):
+            deck_event(kind, index, pressed, when)
+            return input_context() == context
+
+        deck.drain(dispatch)
 
     window.canvas.timer.timeout.connect(deck_tick)
     def detach():

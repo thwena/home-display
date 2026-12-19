@@ -86,6 +86,10 @@ def parse(document, *, allow_legacy_ids=False):
                     raise LayoutValidationError("Invalid widget")
                 if not isinstance(tile.settings, dict):
                     raise LayoutValidationError("Invalid widget settings")
+                if "show_by_default" in tile.settings and (
+                    tile.kind != "camera" or type(tile.settings["show_by_default"]) is not bool
+                ):
+                    raise LayoutValidationError("Show camera by default must be a checkbox setting on a camera")
                 if "flash" in tile.settings and (
                     tile.kind != "text" or type(tile.settings["flash"]) is not bool
                 ):
@@ -101,7 +105,7 @@ def parse(document, *, allow_legacy_ids=False):
                         raise LayoutValidationError("An entity status widget requires a Home Assistant entity ID")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
-                    tile.kind not in {"text", "countdown"} or type(tile.settings["all_pages"]) is not bool
+                    tile.kind not in {"text", "countdown", "camera"} or type(tile.settings["all_pages"]) is not bool
                     or (tile.global_overlay and name == raw.get("lock_page"))
                 ):
                     raise LayoutValidationError("Global overlays require an unlocked source page")
@@ -162,7 +166,9 @@ def parse(document, *, allow_legacy_ids=False):
                         if not isinstance(step, dict) or step.get("action") not in EXPIRY_ACTIONS:
                             raise LayoutValidationError("Invalid countdown expiry action")
                         action, target = step["action"], step.get("target")
-                        if action == "select":
+                        if action == "wait":
+                            duration(step.get("seconds"))
+                        elif action == "select":
                             if target not in pages or target == lock_page:
                                 raise LayoutValidationError("Countdown expiry must select an unlocked layout")
                             if step.get("duration") is not None:
@@ -210,7 +216,22 @@ def parse(document, *, allow_legacy_ids=False):
         deck_dials = raw.get("deck_dials", {})
         if deck_dials and deck_model != "plus":
             raise LayoutValidationError("Dial mappings require a Stream Deck +")
-        dial_actions = []
+        actions = []
+
+        def add_sequence(control, spec):
+            following = spec.get("then", [])
+            if not isinstance(following, list) or len(following) > 7:
+                raise LayoutValidationError("A Stream Deck control supports up to eight actions")
+            for index, step in enumerate((spec, *following), start=1):
+                if not isinstance(step, dict) or (index > 1 and "then" in step):
+                    raise LayoutValidationError("Invalid Stream Deck action step")
+                if step.get("action") == "wait":
+                    try:
+                        duration(step.get("seconds"))
+                    except ValueError:
+                        raise LayoutValidationError(f"{control}, action {index} requires a wait above 0 and at most 86400 seconds.") from None
+                else:
+                    actions.append((f"{control}, action {index}", dict(step, label=spec["label"])))
         for name, dials in deck_dials.items():
             if name not in controls or not isinstance(dials, dict):
                 raise LayoutValidationError("Invalid dial page")
@@ -223,14 +244,12 @@ def parse(document, *, allow_legacy_ids=False):
                 events = set(dial) - {"label"}
                 if not events or events - {"left", "right", "press"}:
                     raise LayoutValidationError("Invalid dial events")
-                dial_actions.extend(
-                    (f"Stream Deck page {name!r}, dial {index} ({label!r}), {event}", dict(dial[event], label=label))
-                    for event in sorted(events)
-                )
+                for event in sorted(events):
+                    add_sequence(f"Stream Deck page {name!r}, dial {index} ({label!r}), {event}",
+                                 dict(dial[event], label=label))
         for name, buttons in controls.items():
             if not isinstance(name, str) or not name or not isinstance(buttons, list) or not 1 <= len(buttons) <= deck_rows * deck_columns:
                 raise LayoutValidationError("Invalid control page")
-        actions = list(dial_actions)
         for name, buttons in controls.items():
             for index, button in enumerate(buttons, start=1):
                 control = f"Stream Deck page {name!r}, button {index} ({button['label']!r})"
@@ -238,14 +257,9 @@ def parse(document, *, allow_legacy_ids=False):
                 font_size = button.get("font_size", 18)
                 if type(font_size) is not int or not 8 <= font_size <= 48:
                     raise LayoutValidationError("Invalid key font size")
-                following = button.get("then", [])
-                if not isinstance(following, list) or len(following) > 7:
-                    raise LayoutValidationError("A key supports up to eight actions")
-                actions.append((control, button))
-                for index, step in enumerate(following, start=2):
-                    if not isinstance(step, dict) or "then" in step:
-                        raise LayoutValidationError("Invalid key action step")
-                    actions.append((f"{control}, action {index}", dict(step, label=button["label"])))
+                add_sequence(control, button)
+        widget_actions = {action: MODULES[name].widget
+                          for name in ("camera", "countdown", "announcements") for action in MODULES[name].actions}
         for control, button in actions:
             action = button["action"]
             if action == "select" and lock_page is not None and button.get("target") == lock_page:
@@ -255,12 +269,12 @@ def parse(document, *, allow_legacy_ids=False):
                 duration(button["duration"])
             if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
                     or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
-                                   "restore", *MODULES["countdown"].actions, *MODULES["announcements"].actions}
+                                   "restore", *widget_actions}
                     or action == "select" and button.get("target") not in pages
                     or action == "page" and button.get("target") not in controls
                     or "." in action and not any(
                         tile.id == button.get("target")
-                        and tile.kind == ("countdown" if action.startswith("countdown.") else "text")
+                        and tile.kind == widget_actions.get(action)
                         for tiles in pages.values() for tile in tiles
                     )):
                 raise LayoutValidationError(f"{control} has an invalid action, label, or target.")
