@@ -191,7 +191,8 @@ def attach(window, verify):
         keypad.refresh()
         if display.locked:
             if keypad.length:
-                digits = tuple(str(index) for index in range(1, keypad.clear_key + 1))
+                digits = tuple((str(index), "#f2f5f8", "#10141c", 30)
+                               for index in range(1, keypad.clear_key + 1))
                 clear_label = f"Clear [{len(keypad.value)}]" if keypad.value else "Clear"
                 labels = (*digits, clear_label)
             else:
