@@ -2,6 +2,10 @@
 from .modules import MODULES
 
 
+EXPIRY_ACTIONS = frozenset({"select", "auto", "lock", *MODULES["announcements"].actions,
+                            *MODULES["countdown"].actions})
+
+
 def capabilities(display):
     actions = ["select", "pin", "auto", "blank", "restore"]
     if display.privacy:
@@ -21,7 +25,7 @@ def capabilities(display):
             "layouts": [page for page in display.pages if page != display.lock_page]}
 
 
-def apply_content(display, action, target, seconds, text, expires):
+def apply_content(display, action, target, seconds, text, expires, *, fallback_text=None):
     module = "countdown" if action.startswith("countdown.") else "announcements"
     caps = capabilities(display)
     if action not in caps["actions"] or target not in caps["widgets"].get(module, ()):
@@ -29,6 +33,8 @@ def apply_content(display, action, target, seconds, text, expires):
     candidates = [tile for tile in display.pages[display.page()] if tile.id == target]
     candidates.extend(tile for tiles in display.pages.values() for tile in tiles if tile.id == target)
     tile = next(tile for tile in candidates if tile.kind == MODULES[module].widget)
+    if action == "announcement.show" and text is None and fallback_text is not None:
+        text = tile.settings.get("text") or fallback_text
     display.content.action(
         action, target, seconds=seconds if seconds is not None else tile.settings.get("duration"),
         text=text, expires=expires, return_layout=tile.settings.get("return_layout"),
@@ -36,3 +42,19 @@ def apply_content(display, action, target, seconds, text, expires):
     )
     if action in {"countdown.start", "countdown.reset"} and tile.settings.get("return_layout"):
         display.track_countdown_view(target)
+
+
+def apply_expiry_action(display, step):
+    action = step["action"]
+    if action == "select":
+        display.requests.pop("local-manual", None)
+        display.select("local-manual", step["target"], duration=step.get("duration"))
+    elif action == "auto":
+        display.resume()
+    elif action == "lock":
+        display.lock()
+    elif action.startswith("announcement."):
+        apply_content(display, action, step["target"], None, step.get("text"), step.get("expires"),
+                      fallback_text="Countdown complete")
+    else:
+        apply_content(display, action, step["target"], None, None, None)
