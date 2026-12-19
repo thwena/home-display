@@ -266,7 +266,14 @@ module health and timer state. Countdown actions use the widget ID as
 
 `countdown.pause`, `countdown.resume`, `countdown.stop` and `countdown.reset`
 use the same target. Countdown time is monotonic. Use `on_expiry: hide` to
-hide the widget at zero and `return_layout` to request a follow-up layout.
+hide the widget at zero and `return_layout` to stay on a follow-up layout
+until the next selection. A newer layout selection takes precedence over
+a pending countdown return.
+
+Use **Countdown overlay (all unlocked pages)** in the widget menu to show
+a timer across layouts after a countdown action starts it. The overlay
+defaults to hiding at expiry. Enable **Include lock screen** if it should
+also appear while locked. Sleep hides the overlay.
 Timers and announcements are transient and clear at process restart.
 Announcement actions accept `target`, `text`, and an optional `expires`
 duration in seconds. `announcement.clear` restores the configured text.

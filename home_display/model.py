@@ -20,6 +20,10 @@ class Tile:
     settings: dict = field(default_factory=dict)
 
     @property
+    def global_overlay(self):
+        return self.kind in {"text", "countdown"} and self.settings.get("all_pages", False)
+
+    @property
     def global_announcement(self):
         return self.kind == "text" and self.settings.get("all_pages", False)
 
@@ -55,6 +59,7 @@ class Display:
     requests: dict[str, Request] = field(default_factory=dict, init=False)
     _order: int = field(default=0, init=False)
     _save_pin: object = field(default=None, init=False)
+    _countdown_view_orders: dict[str, int] = field(default_factory=dict, init=False)
     _lock_callbacks: list = field(default_factory=list, init=False)
 
     def on_lock(self, callback):
@@ -107,6 +112,7 @@ class Display:
         self.select("pin", page, mode="pinned")
 
     def resume(self):
+        self._countdown_view_orders.clear()
         if self._save_pin:
             self._save_pin(None)
         self.requests = {
@@ -127,20 +133,35 @@ class Display:
         active = self.active()
         return active.page if active else self.default
 
+    def track_countdown_view(self, target):
+        self._countdown_view_orders[target] = self._order
+
+    def tick_content(self):
+        self.content.tick(self.return_from_countdown, self.announce_countdown_expiry)
+
+    def return_from_countdown(self, target, page):
+        if self._countdown_view_orders.pop(target, None) != self._order:
+            return
+        if page not in self.pages or page == self.lock_page:
+            return
+        self.requests.pop("local-manual", None)
+        self.select("local-manual", page, duration=None)
+
     def visible(self, registry):
         if self.sleeping:
             return ()
         page = self.page()
         local = tuple(
             tile for tile in sorted(self.pages[page], key=lambda tile: tile.layer)
-            if not tile.global_announcement and registry.allows(tile.kind, self.locked)
+            if not tile.global_overlay and registry.allows(tile.kind, self.locked)
         )
-        if (not self.content.messages
-                or not registry.allows("text", False)):
-            return local
-        overlays = (tile for name, tiles in self.pages.items() if name != self.lock_page
-                    for tile in tiles if tile.global_announcement and tile.id in self.content.messages
-                    and (not self.locked or tile.settings.get("show_when_locked", False)))
+        overlays = (
+            tile for name, tiles in self.pages.items() if name != self.lock_page
+            for tile in tiles if tile.global_overlay and registry.allows(tile.kind, False)
+            and (not self.locked or tile.settings.get("show_when_locked", False))
+            and (tile.id in self.content.messages if tile.global_announcement
+                 else self.content.countdown_visible(tile.id))
+        )
         return local + tuple(sorted(overlays, key=lambda tile: tile.layer))
 
     def announce_countdown_expiry(self, countdown_id):

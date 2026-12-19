@@ -79,5 +79,12 @@ class Content:
                 if on_countdown_finished is not None:
                     on_countdown_finished(target)
 
+    def countdown_visible(self, target):
+        timer = self.timers.get(target)
+        return timer is not None and (
+            timer.deadline is not None or timer.paused is not None
+            or (timer.expired and not timer.hide_on_expiry)
+        )
+
     def text(self, target, fallback):
         return self.messages.get(target, (fallback, None))[0]
