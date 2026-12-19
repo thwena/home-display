@@ -470,9 +470,12 @@ class Window(QWidget):
 
 def run(display, registry, video, options, gap=8, verify=None, bridge=None, controls=None, output=None):
     app = QApplication([])
-    if options.fullscreen and not options.demo:
-        app.setOverrideCursor(QCursor(Qt.CursorShape.BlankCursor))
     window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini", verify, controls)
+    if options.fullscreen and not options.demo:
+        blank_cursor = QCursor(Qt.CursorShape.BlankCursor)
+        window.setCursor(blank_cursor)
+        window.canvas.setCursor(blank_cursor)
+        app.setOverrideCursor(blank_cursor)
     detach_deck = None
     attached_model = None
 
