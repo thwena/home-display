@@ -10,7 +10,8 @@ body{font:16px system-ui;background:#10141c;color:#f2f5f8;margin:2rem;max-width:
 button,select,input,textarea{font:inherit;margin:.3rem;background:#242d3b;color:inherit;border:1px solid #586679;padding:.35rem}
 #board{position:relative;width:min(100%,900px);aspect-ratio:16/9;background:#1b2331;
 background-image:linear-gradient(to right,#374554 1px,transparent 1px),linear-gradient(to bottom,#374554 1px,transparent 1px);
-background-size:5% 5%;touch-action:none}
+background-size:var(--grid-size,5%) var(--grid-size,5%);touch-action:none}
+#board[data-snap="0"]{background-image:none}
 .tile{position:absolute;box-sizing:border-box;background:#275d70;border:1px solid #a5e7dc;padding:.5rem;overflow:hidden;cursor:move}
 .handle{position:absolute;right:0;bottom:0;background:#a5e7dc;width:14px;height:14px;cursor:nwse-resize}
 textarea{box-sizing:border-box;display:block;width:100%;min-height:18em}
@@ -58,7 +59,11 @@ select,input{max-width:100%}
 <button id="copy-page">Duplicate page</button><button id="delete-page">Delete page</button>
 <button id="default-page">Set as startup</button></div>
 <div class="toolbar"><label>Type <select id="kind"></select></label><button id="add-widget">Add widget</button>
-<button id="preset">Even grid</button></div>
+<button id="preset">Even grid</button>
+<label>Grid snap <select id="grid-snap">
+<option value="0">Off</option><option value="0.01">1%</option>
+<option value="0.025">2.5%</option><option value="0.05" selected>5%</option><option value="0.1">10%</option>
+</select></label></div>
 <div id="board" aria-label="Layout geometry preview"></div>
 <div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
 <button id="rename-widget">Rename label</button><button id="change-id">Change ID</button><button id="copy-widget">Duplicate widget</button>
@@ -1120,16 +1125,35 @@ function draw() {
   if (activeView === "cameras") renderCameras();
 }
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
-const snap = n => Math.round(n*20)/20;
+const gridSnap = get("#grid-snap");
+const gridPreference = "home-display.grid-snap";
+try {
+  const saved = localStorage.getItem(gridPreference);
+  if ([...gridSnap.options].some(option => option.value === saved)) gridSnap.value = saved;
+} catch { /* Browser storage is optional. */ }
+function updateGrid() {
+  board.dataset.snap = gridSnap.value;
+  board.style.setProperty("--grid-size",Number(gridSnap.value)*100+"%");
+}
+gridSnap.onchange = () => {
+  updateGrid();
+  try { localStorage.setItem(gridPreference,gridSnap.value); }
+  catch { /* Keep the selected grid for this session. */ }
+};
+updateGrid();
+function snap(value, step) {
+  return step ? Math.round(value/step)*step : value;
+}
 board.onpointermove = event => {
   if (!drag) return;
   if (!drag.changed) {checkpoint(); drag.changed = true;}
   const dx = (event.clientX-drag.start[0])/board.clientWidth;
   const dy = (event.clientY-drag.start[1])/board.clientHeight;
   const [x,y,w,h] = drag.rect;
+  const step = Number(gridSnap.value), minimum = Math.min(.05,step || .01);
   current()[drag.index].rect = drag.resize ?
-    [x,y,clamp(snap(w+dx),.05,1-x),clamp(snap(h+dy),.05,1-y)] :
-    [clamp(snap(x+dx),0,1-w),clamp(snap(y+dy),0,1-h),w,h];
+    [x,y,clamp(snap(w+dx,step),minimum,1-x),clamp(snap(h+dy,step),minimum,1-y)] :
+    [clamp(snap(x+dx,step),0,1-w),clamp(snap(y+dy,step),0,1-h),w,h];
   draw();
 };
 board.onlostpointercapture = () => { drag = undefined; syncYaml(); };
