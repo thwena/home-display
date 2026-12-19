@@ -42,8 +42,8 @@ def enroll_pin(directory, pin, replace=False):
     file = private_directory(directory) / "pin"
     if file.exists() and not replace:
         raise ValueError("PIN is already enrolled")
-    if not 8 <= len(pin) <= 32 or set(pin) - set("123456"):
-        raise ValueError("Use 8–32 presses using digits 1–6")
+    if not 4 <= len(pin) <= 32 or set(pin) - set("123456"):
+        raise ValueError("Use 4–32 presses using digits 1–6")
     record = {"hash": password_hash(pin), "length": len(pin), "alphabet": "123456", "keys": 6}
     atomic_write(file, json.dumps(record).encode())
 
