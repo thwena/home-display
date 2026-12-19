@@ -303,7 +303,7 @@ get("#change-id").onclick = () => {
   checkpoint();
   tile.id = id;
   // Leave shared legacy targets pointing to the remaining widget.
-  const prefix = {text:"announcement.",countdown:"countdown."}[tile.kind];
+  const prefix = {text:"announcement.",countdown:"countdown.",camera:"camera."}[tile.kind];
   if (prefix && !allTiles().some(t => t.kind === tile.kind && t.id === old)) {
     if (tile.kind === "text") for (const other of allTiles()) {
       if (other.settings?.expiry_announcement === old) other.settings.expiry_announcement = id;
@@ -623,13 +623,14 @@ const deckActions = {
   "countdown.start":"Start countdown", "countdown.pause":"Pause countdown",
   "countdown.resume":"Resume countdown", "countdown.stop":"Stop countdown",
   "countdown.reset":"Reset countdown", "announcement.show":"Show announcement",
-  "announcement.clear":"Clear announcement"
+  "announcement.clear":"Clear announcement",
+  "camera.show":"Show camera", "camera.hide":"Hide camera"
 };
 function deckTargets(action) {
   if (action === "select") return Object.keys(documentData.pages).filter(name => name !== documentData.lock_page);
   if (action === "page") return Object.keys(documentData.controls || {});
   if (action.includes(".")) {
-    const kind = action.startsWith("countdown.") ? "countdown" : "text";
+    const kind = {camera:"camera",countdown:"countdown",announcement:"text"}[action.split(".")[0]];
     return [...new Set(allTiles().filter(tile => tile.kind === kind).map(tile => tile.id))];
   }
   return null;
@@ -703,7 +704,8 @@ function renderExpiryActions(fields, tile, settings) {
         && (action !== "countdown.start" || widget.settings?.duration > 0)).map(widget => widget.id));
   }
   const actions = Object.entries(deckActions).filter(([action]) =>
-    (["select","auto","lock"].includes(action) || action.includes(".")) && targets(action)?.length !== 0);
+    (["select","auto","lock"].includes(action) || /^(announcement|countdown)[.]/.test(action))
+      && targets(action)?.length !== 0);
   for (const [index, step] of steps.entries()) {
     const row = document.createElement("fieldset");
     const title = document.createElement("legend");
