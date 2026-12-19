@@ -69,7 +69,18 @@ def parse(document, *, allow_legacy_ids=False):
                     or (tile.global_announcement and name == raw.get("lock_page"))
                 ):
                     raise ValueError("Global announcements require an unlocked source page")
+                if "show_when_locked" in tile.settings and (
+                    tile.kind != "text" or type(tile.settings["show_when_locked"]) is not bool
+                    or (tile.settings["show_when_locked"] and not tile.global_announcement)
+                ):
+                    raise ValueError("Lock-screen visibility requires a global announcement")
                 if tile.kind == "countdown":
+                    if "expiry_seconds" in tile.settings:
+                        duration(tile.settings["expiry_seconds"])
+                    if "expiry_text" in tile.settings and (
+                        not isinstance(tile.settings["expiry_text"], str) or len(tile.settings["expiry_text"]) > 4096
+                    ):
+                        raise ValueError("Invalid countdown announcement text")
                     if "duration" in tile.settings:
                         duration(tile.settings["duration"])
                     for warning in tile.settings.get("warnings", ()):
@@ -100,8 +111,14 @@ def parse(document, *, allow_legacy_ids=False):
             not pages[lock_page] or not all(registry.modules[tile.kind].public for tile in pages[lock_page])
         ):
             raise ValueError("Lock page accepts only public widgets")
+        expiry_targets = {tile.id for name, tiles in pages.items() if name != lock_page
+                          for tile in tiles if tile.global_announcement and not tile.settings.get("show_when_locked")}
         for tiles in pages.values():
             for tile in tiles:
+                if "expiry_announcement" in tile.settings and (
+                    tile.kind != "countdown" or tile.settings["expiry_announcement"] not in expiry_targets
+                ):
+                    raise ValueError("Countdown expiry requires an unlocked-pages announcement")
                 target = tile.settings.get("return_layout")
                 if target is not None and (target == lock_page or target not in pages):
                     raise ValueError("Unknown return layout")

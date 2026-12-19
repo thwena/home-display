@@ -18,6 +18,47 @@ from home_display.widgets import builtins
 
 
 class ModulesTest(unittest.TestCase):
+    def test_countdown_announcement_and_lock_screen_overlay(self):
+        cfg = parse("""
+version: 1
+default: home
+lock_page: privacy
+pages:
+  privacy: [{id: private-clock, kind: clock, rect: [0,0,1,1]}]
+  home:
+    - id: timer
+      kind: countdown
+      rect: [0,0,1,1]
+      settings: {duration: 2, expiry_announcement: done, expiry_text: Finished, expiry_seconds: 3}
+    - {id: done, kind: text, rect: [0,0,1,1], settings: {all_pages: true}}
+    - id: visible-alert
+      kind: text
+      rect: [0,0,1,1]
+      settings: {all_pages: true, show_when_locked: true}
+  other: [{id: local-clock, kind: clock, rect: [0,0,1,1]}]
+""")
+        display = cfg.display
+        now = [0]
+        display.content.clock = lambda: now[0]
+        registry = builtins(cfg.disabled)
+        display.unlock_local(lambda: True)
+        apply_content(display, "countdown.start", "timer", None, None, None)
+        display.select("test", "other")
+        now[0] = 2
+        display.content.tick(lambda *_: None, display.announce_countdown_expiry)
+        self.assertEqual(display.content.text("done", ""), "Finished")
+        self.assertEqual([tile.id for tile in display.visible(registry)], ["local-clock", "done"])
+        display.lock()
+        apply_content(display, "announcement.show", "visible-alert", None, "Public alert", 3)
+        self.assertEqual([tile.id for tile in display.visible(registry)], ["private-clock", "visible-alert"])
+        display.sleeping = True
+        self.assertEqual(display.visible(registry), ())
+        display.sleeping = False
+        now[0] = 5
+        display.content.tick(lambda *_: None, display.announce_countdown_expiry)
+        self.assertEqual([tile.id for tile in display.visible(registry)], ["private-clock"])
+        self.assertEqual(display.content.messages, {})
+
     def test_global_announcement_visibility(self):
         document = """
 version: 1

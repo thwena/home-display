@@ -119,7 +119,7 @@ const controls = () => keyActions(Object.values(documentData.controls || {}).fla
 const allTiles = () => Object.values(documentData.pages).flat();
 const moduleName = kind => kind === "text" ? "announcements" : kind;
 function available(kind) {
-  if (kind === "overlay") return pages.value !== documentData.lock_page && available("text");
+  if (kind === "overlay" || kind === "lock-overlay") return pages.value !== documentData.lock_page && available("text");
   if (documentData.disabled_modules?.includes(moduleName(kind))) return false;
   if (pages.value === documentData.lock_page && ["camera","diagnostics"].includes(kind)) return false;
   return kind !== "camera" || (Object.keys(documentData.sources || {}).length &&
@@ -166,7 +166,8 @@ get("#rename-page").onclick = () => {
 };
 function referenced(removed) {
   const kept = allTiles().filter(t => !removed.includes(t));
-  return controls().some(b => b.action.includes(".") && removed.some(t =>
+  return kept.some(tile => removed.some(t => t.id === tile.settings?.expiry_announcement)) ||
+    controls().some(b => b.action.includes(".") && removed.some(t =>
     t.id === b.target && !kept.some(k => k.kind === t.kind && k.id === t.id)));
 }
 get("#delete-page").onclick = () => {
@@ -200,7 +201,9 @@ function grid() {
   tiles.forEach((t,i) => {t.rect = [(i%cols)/cols,Math.floor(i/cols)/rows,1/cols,1/rows];});
 }
 function addWidget(original) {
-  const overlay = !original && get("#kind").value === "overlay";
+  const choice = get("#kind").value;
+  const overlay = !original && ["overlay","lock-overlay"].includes(choice);
+  if (overlay && !available(choice)) return;
   const kind = overlay ? "text" : original?.kind || get("#kind").value;
   if (!kind || !available(kind)) return;
   const tile = original ? copy(original) : {kind,settings:{}};
@@ -210,6 +213,7 @@ function addWidget(original) {
   if (!original && kind === "countdown") tile.settings.duration = 300;
   if (overlay) {
     tile.settings = {all_pages:true,background:"#10141c"};
+    if (choice === "lock-overlay") tile.settings.show_when_locked = true;
     tile.rect = [.05,.05,.9,.2];
   } else if (!original && kind === "text") tile.settings.text = "Announcement";
   if (!original && kind === "label") tile.settings.text = "Plain text";
@@ -268,6 +272,9 @@ get("#change-id").onclick = () => {
   // Leave shared legacy targets pointing to the remaining widget.
   const prefix = {text:"announcement.",countdown:"countdown."}[tile.kind];
   if (prefix && !allTiles().some(t => t.kind === tile.kind && t.id === old)) {
+    if (tile.kind === "text") for (const other of allTiles()) {
+      if (other.settings?.expiry_announcement === old) other.settings.expiry_announcement = id;
+    }
     for (const button of controls()) {
       if (button.action.startsWith(prefix) && button.target === old) button.target = id;
     }
@@ -294,7 +301,8 @@ function toolbar() {
   get("#default-page").disabled = lock || startup;
   get("#default-page").textContent = startup ? "Startup page" : lock ? "Lock page" : "Set as startup";
   const menu = get("#kind"), last = menu.value;
-  menu.replaceChildren(...Object.entries({...kinds,overlay:"Announcement overlay (all unlocked pages)"}).map(([kind,name]) => {
+  menu.replaceChildren(...Object.entries({...kinds,overlay:"Announcement overlay (all unlocked pages)",
+    "lock-overlay":"Announcement overlay (including lock screen)"}).map(([kind,name]) => {
     const option = new Option(name,kind); option.disabled = !available(kind); return option;
   }));
   menu.value = last && available(last) ? last : Object.keys(kinds).find(available) || "";
@@ -319,7 +327,7 @@ function render() {
     const [x,y,w,h] = tile.rect, item = document.createElement("div");
     item.className = index === selected ? "tile active" : "tile";
     Object.assign(item.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%",zIndex:tile.layer || 0});
-    item.textContent = (tile.settings?.all_pages ? "All unlocked pages · " : "") + (tile.label || tile.id);
+    item.textContent = (tile.settings?.all_pages ? (tile.settings.show_when_locked ? "Includes lock screen · " : "All unlocked pages · ") : "") + (tile.label || tile.id);
     const handle = document.createElement("span"); handle.className = "handle"; item.append(handle);
     item.onpointerdown = event => {
       selected = index; toolbar(); renderGeometry(); renderClockSettings();
@@ -472,11 +480,15 @@ function renderClockSettings() {
     const input = document.createElement("input");
     if (tile.kind === "text" || tile.kind === "label") {
       if (tile.kind === "text" && pages.value !== documentData.lock_page) {
-        toggle("all_pages","All unlocked pages",false);
+        const expiryTarget = allTiles().some(other => other.settings?.expiry_announcement === tile.id);
+        if (!settings.show_when_locked && !expiryTarget) toggle("all_pages","All unlocked pages",false);
+        if (settings.all_pages && !expiryTarget) toggle("show_when_locked","Include lock screen",false);
       }
       if (settings.all_pages) {
         const note = document.createElement("p");
-        note.textContent = "Hidden until triggered. Shows above every unlocked page until cleared or expired. Edit it here.";
+        note.textContent = settings.show_when_locked
+          ? "Triggered text can be seen on the lock screen."
+          : "Hidden until triggered. Shows above every unlocked page until cleared or expired.";
         fields.append(note);
       } else {
         input.maxLength = 4096; input.value = settings.text ?? "";
@@ -489,6 +501,20 @@ function renderClockSettings() {
       select("on_expiry","On expiry",[["zero","Show zero"],["hide","Hide"]],"zero");
       select("return_layout","Return to",[["","Stay here"],...Object.keys(documentData.pages)
         .filter(n => n !== documentData.lock_page).map(n => [n,n])],"",value => value || undefined);
+      const overlays = allTiles().filter(widget => widget.kind === "text" && widget.settings?.all_pages
+        && !widget.settings.show_when_locked);
+      select("expiry_announcement","Expiry announcement",[["","None"],...overlays.map(widget =>
+        [widget.id, widget.label || widget.id])],"",value => value || undefined);
+      if (settings.expiry_announcement) {
+        const text = document.createElement("input");
+        text.maxLength = 4096; text.value = settings.expiry_text ?? "";
+        text.placeholder = "Countdown complete";
+        field("expiry_text","Expiry message",text,el => el.value || undefined);
+        const seconds = document.createElement("input");
+        seconds.type = "number"; seconds.min = ".001"; seconds.max = "86400"; seconds.step = "any";
+        seconds.value = settings.expiry_seconds ?? 15; seconds.required = true;
+        field("expiry_seconds","Announcement duration (s)",seconds,el => el.valueAsNumber);
+      }
     }
     color("foreground","Text color","#f2f5f8"); color("background","Background","#10141c");
     return;
