@@ -422,3 +422,24 @@ For example:
 ```json
 {"steps":[{"action":"camera.show","target":"door-overlay"},{"action":"wait","seconds":10},{"action":"camera.hide","target":"door-overlay"}]}
 ```
+
+## Home Assistant features and web access
+
+The HTTPS listener can serve three independent modules:
+
+- `web_editor`: browser sign-in and layout editing.
+- `control_api`: display status and control for Home Assistant or other API clients.
+- `entity_status`: a dedicated entity-state endpoint and HA entity status widgets.
+
+Existing layouts keep the web editor and control API enabled for compatibility.
+To opt out of either, list it under `disabled_modules` or use the CLI's
+`modules disable` command. For an editor-only display, disable `control_api`
+and leave `entity_status` off. The browser can still sign in and edit layouts.
+
+Add an **HA entity status** widget to an unlocked layout and enter the full HA
+entity ID, such as `cover.garage_door` or `lock.front_door`. Adding the widget in
+the editor enables the module. When editing YAML with an explicit module list,
+include `entity_status`. Issue a dedicated token with
+`home-display --state-dir PATH issue-token ha-states --scope entity_status`.
+This token only works at `/v1/entity-status`. Home Display only accepts entity
+IDs assigned to widgets and shows `unavailable` after 60 seconds without updates.

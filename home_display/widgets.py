@@ -48,6 +48,9 @@ def builtins(disabled=()):
     registry.register("clock", Widget(
         draw_clock, public=True
     ))
+    registry.register("entity_status", Widget(lambda canvas, rect, tile: canvas.styled_text(
+        rect, (tile.label or tile.settings["entity_id"]) + ": "
+        + canvas.display.entity_state(tile.settings["entity_id"]), tile.settings)))
     registry.register("camera", Widget(
         render_camera, uses_video=True
     ))

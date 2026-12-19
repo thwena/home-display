@@ -37,6 +37,8 @@ class ConfigReload:
         if not editor_save or enables_privacy:
             self.display.lock()
         self.display.enabled = config.display.enabled
+        self.display.web_editor = config.display.web_editor
+        self.display.control_api = config.display.control_api
         self.display.deck_model = config.display.deck_model
         self.display.deck_dials = config.display.deck_dials
         self.display.module_failures.clear()
@@ -53,6 +55,10 @@ class ConfigReload:
         } if "camera" in self.display.enabled else {}
         self.display.default = config.display.default
         self.display.lock_page = config.display.lock_page
+        allowed_entities = self.display.entity_ids()
+        self.display.entity_states = {
+            key: value for key, value in self.display.entity_states.items() if key in allowed_entities
+        }
         self.display.requests = {
             key: request for key, request in self.display.requests.items()
             if request.page in self.display.pages and request.page != self.display.lock_page

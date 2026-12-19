@@ -22,7 +22,13 @@ DECK_MODELS = {
 }
 
 
+LEGACY_WEB_MODULES = frozenset({"web_editor", "control_api"})
+
+
 MODULES = {
+    "web_editor": Module(),
+    "control_api": Module(),
+    "entity_status": Module("entity_status"),
     "label": Module("label"),
     "date": Module("date", packages=("tzdata",)),
     "clock": Module("clock", packages=("tzdata",)),

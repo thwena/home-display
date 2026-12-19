@@ -140,7 +140,7 @@ function restore(from,to) {
   documentData = state.layout;
   finish(state.page,state.index);
 }
-const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
+const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean)
     .flatMap(step => [step, ...(step.then || [])]));
@@ -154,7 +154,7 @@ function available(kind) {
   if (kind === "countdown-overlay") return pages.value !== documentData.lock_page && available("countdown");
   if (kind === "overlay" || kind === "lock-overlay") return pages.value !== documentData.lock_page && available("text");
   if (documentData.disabled_modules?.includes(moduleName(kind))) return false;
-  if (pages.value === documentData.lock_page && ["camera","diagnostics"].includes(kind)) return false;
+  if (pages.value === documentData.lock_page && ["camera","diagnostics","entity_status"].includes(kind)) return false;
   return kind !== "camera" || Object.keys(documentData.sources || {}).length > 0;
 }
 function finish(page,index) {
@@ -243,6 +243,13 @@ function addWidget(original) {
   tile.id = uniqueId(kind);
   if (original && tile.label) tile.label += " copy";
   if (!original && kind === "camera") tile.source = Object.keys(documentData.sources)[0];
+  if (!original && kind === "entity_status") {
+    const id = prompt("Home Assistant entity ID (for example cover.garage_door)")?.trim();
+    if (!id) return;
+    if (!/^[a-z0-9_]+[.][a-z0-9_]+$/.test(id) || id.length > 255)
+      return report(Error("Enter a Home Assistant entity ID such as cover.garage_door."));
+    tile.settings.entity_id = id;
+  }
   if (!original && kind === "countdown") tile.settings.duration = 300;
   if (overlay) {
     tile.settings = {all_pages:true,background:"#10141c"};
@@ -460,6 +467,16 @@ function renderClockSettings() {
     return;
   }
   if (tile.kind === "diagnostics") return;
+  if (tile.kind === "entity_status") {
+    const input = document.createElement("input");
+    input.required = true;
+    input.pattern = "[a-z0-9_]+[.][a-z0-9_]+";
+    input.maxLength = 255;
+    input.value = settings.entity_id ?? "";
+    field("Entity ID",input,el => el.value);
+    color("foreground","Text color","#f2f5f8"); color("background","Background","#10141c");
+    return;
+  }
   function partColors(parts) {
     for (const [key,title] of parts) color(key,title,settings.foreground ?? "#f2f5f8");
     const reset = document.createElement("button");
