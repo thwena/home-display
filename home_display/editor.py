@@ -853,12 +853,16 @@ function renderDeck() {
     const selector = document.createElement("select"), choice = document.createElement("select");
     selector.setAttribute("aria-label", "Additional action");
     choice.setAttribute("aria-label", "Additional action target");
-    selector.replaceChildren(...Object.entries(deckActions)
+    selector.replaceChildren(...Object.entries({...deckActions,wait:"Wait"})
       .filter(([value]) => deckTargets(value)?.length !== 0)
       .map(([value, caption]) => new Option(caption, value)));
     selector.value = spec.action || "auto";
     const timing = layoutTiming(selector, spec);
     const announcement = announcementFields(selector, spec);
+    const wait = document.createElement("input"), waitLabel = document.createElement("label");
+    wait.type = "number"; wait.min = ".001"; wait.max = "86400"; wait.step = "any";
+    wait.required = true; wait.value = spec.action === "wait" ? spec.seconds ?? 5 : 5;
+    waitLabel.append("Wait (s)",wait);
     function targets() {
       const options = deckTargets(selector.value);
       choice.hidden = options === null;
@@ -866,15 +870,16 @@ function renderDeck() {
       if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
       timing.refresh();
       announcement.refresh();
+      waitLabel.hidden = selector.value !== "wait";
     }
     selector.onchange = targets; targets();
     const remove = document.createElement("button");
     remove.textContent = "Remove action";
-    const entry = {row, selector, choice, spec, timing, announcement};
+    const entry = {row, selector, choice, spec, timing, announcement, wait};
     remove.onclick = () => {
       actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
     };
-    row.append("Then",selector,choice,timing.panel,announcement.panel,remove);
+    row.append("Then",selector,choice,timing.panel,announcement.panel,waitLabel,remove);
     steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
   }
   for (const spec of original?.then || []) addRow(spec);
@@ -891,7 +896,12 @@ function renderDeck() {
     const size = Number(fontSize.value);
     if (!Number.isInteger(size) || size < 8 || size > 48) return report(Error("Use a font size from 8 to 48."));
     const following = [];
-    for (const {selector,choice,spec,timing,announcement} of actionRows) {
+    for (const {selector,choice,spec,timing,announcement,wait} of actionRows) {
+      if (selector.value === "wait") {
+        if (!wait.reportValidity()) return;
+        following.push({action:"wait",seconds:wait.valueAsNumber});
+        continue;
+      }
       const options = deckTargets(selector.value);
       if (options && !options.includes(choice.value)) return report(Error("Select a target for each action."));
       const step = selector.value === spec.action ? {...spec} : {};

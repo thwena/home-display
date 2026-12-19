@@ -243,7 +243,13 @@ def parse(document, *, allow_legacy_ids=False):
                 for index, step in enumerate(following, start=2):
                     if not isinstance(step, dict) or "then" in step:
                         raise LayoutValidationError("Invalid key action step")
-                    actions.append((f"{control}, action {index}", dict(step, label=button["label"])))
+                    if step.get("action") == "wait":
+                        try:
+                            duration(step.get("seconds"))
+                        except ValueError:
+                            raise LayoutValidationError(f"{control}, action {index} requires a wait above 0 and at most 86400 seconds.") from None
+                    else:
+                        actions.append((f"{control}, action {index}", dict(step, label=button["label"])))
         widget_actions = {action: MODULES[name].widget
                           for name in ("camera", "countdown", "announcements") for action in MODULES[name].actions}
         for control, button in actions:
