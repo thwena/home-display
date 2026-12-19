@@ -53,7 +53,7 @@ model in the layout editor (or set `deck_model: mini`, `standard`, `plus`, or `x
 the top level of the YAML), and install the optional
 `deck` dependencies in the environment used to run the app. The Linux user
 session needs access to the device via your distribution's HID rules.
-The local PIN uses eight to 32 presses on keys 1–6. The keypad shows the
+The local PIN uses four to 32 presses on keys 1–6. The keypad shows the
 number of entered digits, discards partial entry after 20 seconds and supports
 holding a key to clear. Use the on-screen PIN prompt when no Deck is attached.
 Use `enroll-pin --replace` as the display account from a trusted local console
