@@ -171,7 +171,9 @@ class Video:
             self.last_used[key] = now
             if key not in self.workers:
                 source, quality = key
-                self.workers[key] = Worker(self.sources[source][quality], self.credentials.get(source))
+                streams = self.sources[source]
+                credential_id = streams.get("credential_id", source)
+                self.workers[key] = Worker(streams[quality], self.credentials.get(credential_id))
                 self.feeds[key] = Feed()
         for key, worker in tuple(self.workers.items()):
             if now - self.last_used[key] > self.release_delay and key not in wanted:
