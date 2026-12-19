@@ -85,6 +85,10 @@ def parse(document, *, allow_legacy_ids=False):
                     tile.kind != "text" or type(tile.settings["flash"]) is not bool
                 ):
                     raise LayoutValidationError("Flash must be a checkbox setting on an announcement")
+                if "flash_speed" in tile.settings:
+                    speed = tile.settings["flash_speed"]
+                    if tile.kind != "text" or type(speed) not in (int, float) or speed not in (0.5, 1, 2):
+                        raise LayoutValidationError("Announcement flash speed must be 0.5, 1, or 2 flashes per second")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
                     tile.kind not in {"text", "countdown"} or type(tile.settings["all_pages"]) is not bool

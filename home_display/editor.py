@@ -490,7 +490,14 @@ function renderClockSettings() {
   if (tile.kind === "text" || tile.kind === "label" || tile.kind === "countdown") {
     const input = document.createElement("input");
     if (tile.kind === "text" || tile.kind === "label") {
-      if (tile.kind === "text") toggle("flash","Flash",false);
+      if (tile.kind === "text") {
+        toggle("flash","Flash",false);
+        if (settings.flash) {
+          select("flash_speed","Flash speed",[
+            ["0.5","Slow (every 2 seconds)"],["1","Normal (once per second)"],["2","Fast (twice per second)"]
+          ],"1",Number);
+        }
+      }
       if (tile.kind === "text" && pages.value !== documentData.lock_page) {
         const expiryTarget = allTiles().some(other => other.settings?.expiry_announcement === tile.id);
         if (!settings.show_when_locked && !expiryTarget) toggle("all_pages","All unlocked pages",false);

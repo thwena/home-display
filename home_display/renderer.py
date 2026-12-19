@@ -308,7 +308,7 @@ class Canvas(QWidget):
 
     def announcement(self, rect, tile):
         value = self.display.content.text(tile.id, tile.settings.get("text", ""))
-        if tile.settings.get("flash", False) and self.now % 1 >= 0.5:
+        if tile.settings.get("flash", False) and self.now * tile.settings.get("flash_speed", 1) % 1 >= 0.5:
             value = ""
         self.styled_text(rect, value, tile.settings)
 
