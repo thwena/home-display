@@ -2,7 +2,7 @@
 from .modules import MODULES
 
 
-EXPIRY_ACTIONS = frozenset({"select", "auto", "lock", *MODULES["announcements"].actions,
+EXPIRY_ACTIONS = frozenset({"select", "auto", "lock", "wait", *MODULES["announcements"].actions,
                             *MODULES["countdown"].actions})
 
 

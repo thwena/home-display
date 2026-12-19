@@ -181,7 +181,7 @@ def attach(window, verify):
             if not display.locked and not display.sleeping:
                 dial = display.deck_dials.get(window.control_page, {}).get(str(index + 1), {})
                 if pressed in dial:
-                    window.control(dial[pressed])
+                    window.run_key(dial[pressed])
             return
         if display.locked:
             if keypad.length:

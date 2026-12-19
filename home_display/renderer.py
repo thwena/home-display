@@ -358,6 +358,8 @@ class Window(QWidget):
         if not demo and verify is not None:
             self.unlock_shortcut = QShortcut(QKeySequence("Ctrl+Shift+U"), self)
             self.unlock_shortcut.activated.connect(self.unlock)
+        self.pending_keys = {}
+        display.on_lock(self.cancel_pending_keys)
         display.on_lock(self.refresh)
         self.refresh()
 
@@ -397,11 +399,43 @@ class Window(QWidget):
             button.clicked.connect(action)
             self.controls.addWidget(button)
 
+    def cancel_pending_keys(self):
+        for timer in self.pending_keys.values():
+            timer.stop()
+            timer.deleteLater()
+        self.pending_keys.clear()
+
     def run_key(self, spec):
-        for step in (spec, *spec.get("then", ())):
-            if self.display.locked or self.display.sleeping:
-                break
-            self.control(step)
+        key = id(spec)
+        previous = self.pending_keys.pop(key, None)
+        if previous is not None:
+            previous.stop()
+            previous.deleteLater()
+        steps = iter((spec, *spec.get("then", ())))
+
+        def advance():
+            for step in steps:
+                if self.display.locked or self.display.sleeping:
+                    return
+                if step["action"] != "wait":
+                    self.control(step)
+                    continue
+                timer = QTimer(self)
+                timer.setSingleShot(True)
+                self.pending_keys[key] = timer
+
+                def resume():
+                    if self.pending_keys.get(key) is not timer:
+                        return
+                    del self.pending_keys[key]
+                    timer.deleteLater()
+                    advance()
+
+                timer.timeout.connect(resume)
+                timer.start(max(1, round(step["seconds"] * 1000)))
+                return
+
+        advance()
 
     def control(self, spec):
         action = spec["action"]
@@ -426,6 +460,7 @@ class Window(QWidget):
             actions[action]()
 
     def set_controls(self, controls):
+        self.cancel_pending_keys()
         self.control_pages = controls
         self.control_page = "main"
         self.refresh()

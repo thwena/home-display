@@ -66,6 +66,29 @@ class Display:
     _countdown_view_orders: dict[str, int] = field(default_factory=dict, init=False)
     _lock_callbacks: list = field(default_factory=list, init=False)
     camera_visibility: dict[str, bool] = field(default_factory=dict, init=False)
+    pending_sequences: dict = field(default_factory=dict, init=False)
+
+    def start_sequence(self, key, steps, apply):
+        if key not in self.pending_sequences and len(self.pending_sequences) >= 32:
+            raise ValueError("Too many pending action sequences")
+        self.pending_sequences[key] = self.clock(), iter(steps), apply
+        self.advance_sequence(key)
+
+    def advance_sequence(self, key):
+        deadline, steps, apply = self.pending_sequences[key]
+        if self.clock() < deadline:
+            return
+        try:
+            for step in steps:
+                if step["action"] == "wait":
+                    self.pending_sequences[key] = self.clock() + step["seconds"], steps, apply
+                    return
+                if apply(step) is False:
+                    break
+        except Exception:
+            self.pending_sequences.pop(key, None)
+            raise
+        self.pending_sequences.pop(key, None)
 
     def on_lock(self, callback):
         self._lock_callbacks.append(callback)
@@ -143,6 +166,9 @@ class Display:
 
     def tick_content(self):
         self.content.tick(self.return_from_countdown, self.finish_countdown)
+        for key in tuple(self.pending_sequences):
+            if key in self.pending_sequences:
+                self.advance_sequence(key)
 
     def return_from_countdown(self, target, page):
         if self._countdown_view_orders.pop(target, None) != self._order:
@@ -192,12 +218,20 @@ class Display:
                           for tile in tiles if tile.kind == "countdown" and tile.id == countdown_id), None)
         if countdown is None:
             return
-        for step in countdown.settings.get("expiry_actions", ()):
+        def apply(step):
             try:
                 apply_expiry_action(self, step)
             except ValueError:
                 # A configured module can become unavailable at runtime.
-                continue
+                pass
+
+        steps = countdown.settings.get("expiry_actions", ())
+        if steps:
+            try:
+                self.start_sequence(("countdown", countdown_id), steps, apply)
+            except ValueError:
+                # Keep rendering if the delayed-action queue is full.
+                pass
 
     def announce_countdown_expiry(self, countdown_id):
         if not {"countdown", "announcements"} <= self.enabled:
