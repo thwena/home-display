@@ -40,12 +40,15 @@ select,input{max-width:100%}
 #deck-keys button{aspect-ratio:1;margin:0;overflow-wrap:anywhere}
 #deck-keys button[aria-pressed=true]{border-color:#a5e7dc;background:#275d70}
 #deck-fields label:not([hidden]){display:inline-block}
+#camera-form label{display:block}
+#camera-form input{width:min(32rem,100%)}
 </style>
 <body><a href="/">Home Display</a><h1>Layouts</h1>
 <p id="message" aria-live="polite"></p><p id="id-error" role="alert"></p>
 <main hidden>
 <nav class="toolbar" aria-label="Editor views">
 <button id="show-layout" aria-pressed="true">Layouts</button>
+<button id="show-cameras" aria-pressed="false">Cameras</button>
 <button id="show-deck" aria-pressed="false">Stream Deck</button>
 <button id="undo">Undo</button><button id="redo">Redo</button>
 </nav>
@@ -62,6 +65,17 @@ select,input{max-width:100%}
 <button id="delete-widget">Delete widget</button><span id="identity"></span></div>
 <div id="geometry"></div>
 <fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset>
+</section>
+<section id="cameras-view" aria-label="Cameras" hidden>
+<div class="toolbar"><label>Camera <select id="camera-sources"></select></label></div>
+<form id="camera-form">
+<label>Source ID <input id="camera-id" required></label>
+<label>Main RTSP URL <input id="camera-main" type="url" required placeholder="rtsp://camera-address:554/stream1"></label>
+<label>Substream RTSP URL <input id="camera-sub" type="url" placeholder="rtsp://camera-address:554/stream2"></label>
+<p>Use URLs without credentials. For authenticated cameras, configure credentials separately using the source ID.</p>
+<button id="camera-apply" type="submit">Add source</button>
+<button id="camera-delete" type="button" hidden>Delete source</button>
+</form>
 </section>
 <section id="deck-view" aria-label="Stream Deck" hidden>
 <div class="toolbar"><label>Physical model <select id="deck-model"></select></label></div>
@@ -81,14 +95,18 @@ select,input{max-width:100%}
 const get = selector => document.querySelector(selector);
 const board = get("#board"), pages = get("#pages"), yaml = get("#yaml"), message = get("#message");
 const geometry = get("#geometry"), clockSettings = get("#clock-settings");
-function editorView(deck) {
-  get("#layout-view").hidden = deck;
-  get("#deck-view").hidden = !deck;
-  get("#show-layout").setAttribute("aria-pressed", String(!deck));
-  get("#show-deck").setAttribute("aria-pressed", String(deck));
+let activeView = "layout";
+function editorView(view) {
+  activeView = view;
+  for (const name of ["layout","cameras","deck"]) {
+    get("#"+name+"-view").hidden = name !== view;
+    get("#show-"+name).setAttribute("aria-pressed", String(name === view));
+  }
+  if (view === "cameras") renderCameras();
 }
-get("#show-layout").onclick = () => editorView(false);
-get("#show-deck").onclick = () => editorView(true);
+get("#show-layout").onclick = () => editorView("layout");
+get("#show-cameras").onclick = () => editorView("cameras");
+get("#show-deck").onclick = () => editorView("deck");
 let documentData, revision, csrf, selected = -1, drag, undo = [], redo = [], yamlRequest = 0;
 const current = () => documentData.pages[pages.value];
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -130,8 +148,7 @@ function available(kind) {
   if (kind === "overlay" || kind === "lock-overlay") return pages.value !== documentData.lock_page && available("text");
   if (documentData.disabled_modules?.includes(moduleName(kind))) return false;
   if (pages.value === documentData.lock_page && ["camera","diagnostics"].includes(kind)) return false;
-  return kind !== "camera" || (Object.keys(documentData.sources || {}).length &&
-    (!documentData.modules || documentData.modules.includes("camera")));
+  return kind !== "camera" || Object.keys(documentData.sources || {}).length > 0;
 }
 function finish(page,index) {
   refreshPages(); pages.value = page; selected = index;
@@ -427,7 +444,7 @@ function renderClockSettings() {
   };
   const label = document.createElement("label"); label.append("Layer",layer); fields.append(label);
   if (tile.kind === "camera") {
-    property("source","Source",Object.keys(documentData.sources),tile.source);
+    property("source","Camera source ID",Object.keys(documentData.sources),tile.source);
     property("fit","Fit",["contain","cover"],"contain");
     property("quality","Stream",["auto","main","sub"],"auto");
     return;
@@ -1031,7 +1048,69 @@ get("#deck-delete").onclick = () => {
   if (documentData.deck_dials) delete documentData.deck_dials[deckPage];
   deckPage = "main"; deckKey = 0; draw(); syncYaml();
 };
-function draw() { toolbar(); render(); renderGeometry(); renderClockSettings(); renderDeck(); }
+let cameraSource = "";
+function renderCameras() {
+  const sources = documentData.sources || {};
+  if (!Object.hasOwn(sources,cameraSource)) cameraSource = "";
+  const picker = get("#camera-sources");
+  picker.replaceChildren(new Option("Add a camera",""),
+    ...Object.keys(sources).map(id => new Option(id,id)));
+  picker.value = cameraSource;
+  const source = cameraSource ? sources[cameraSource] : {};
+  get("#camera-id").value = cameraSource;
+  get("#camera-main").value = source.main ?? "";
+  get("#camera-sub").value = source.sub ?? "";
+  get("#camera-apply").textContent = cameraSource ? "Apply source" : "Add source";
+  get("#camera-delete").hidden = !cameraSource;
+}
+get("#camera-sources").onchange = event => {
+  cameraSource = event.target.value;
+  renderCameras();
+};
+function validCameraUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["rtsp:","rtsps:"].includes(url.protocol) && !!url.hostname &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      !value.slice(value.indexOf("://")+3).split("/")[0].includes("@");
+  } catch { return false; }
+}
+get("#camera-form").onsubmit = event => {
+  event.preventDefault();
+  const id = get("#camera-id").value.trim();
+  const main = get("#camera-main").value.trim(), sub = get("#camera-sub").value.trim();
+  const sources = documentData.sources || {};
+  if (!id || ["__proto__","constructor","prototype"].includes(id)
+      || (id !== cameraSource && Object.hasOwn(sources,id)))
+    return report(Error("Choose a unique camera source ID."));
+  if (!validCameraUrl(main) || (sub && !validCameraUrl(sub)))
+    return report(Error("Enter RTSP or RTSPS URLs without credentials, query strings, or fragments."));
+  checkpoint();
+  documentData.sources = {...sources,[id]:sub ? {main,sub} : {main}};
+  const renamed = cameraSource && cameraSource !== id;
+  if (renamed) {
+    delete documentData.sources[cameraSource];
+    for (const tile of allTiles()) {
+      if (tile.kind === "camera" && tile.source === cameraSource) tile.source = id;
+    }
+  }
+  cameraSource = id;
+  draw(); syncYaml();
+  if (renamed) message.textContent = "Camera ID updated. Update any external credentials to use the new ID.";
+};
+get("#camera-delete").onclick = () => {
+  if (!cameraSource) return;
+  if (allTiles().some(tile => tile.kind === "camera" && tile.source === cameraSource))
+    return report(Error("Reassign or remove the widgets using this camera before deleting it."));
+  checkpoint();
+  delete documentData.sources[cameraSource];
+  cameraSource = "";
+  draw(); syncYaml();
+};
+function draw() {
+  toolbar(); render(); renderGeometry(); renderClockSettings(); renderDeck();
+  if (activeView === "cameras") renderCameras();
+}
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
 const snap = n => Math.round(n*20)/20;
 board.onpointermove = event => {
