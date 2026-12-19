@@ -59,6 +59,64 @@ pages:
         self.assertEqual([tile.id for tile in display.visible(registry)], ["private-clock"])
         self.assertEqual(display.content.messages, {})
 
+    def test_countdown_return_persists_and_respects_new_navigation(self):
+        display = load("examples/clock-and-countdown.yaml").display
+        now = [0]
+        display.clock = display.content.clock = lambda: now[0]
+        display.unlock_local(lambda: True)
+        display.select("local-manual", "countdown", duration=None)
+        apply_content(display, "countdown.start", "main-timer", 2, None, None)
+        now[0] = 2
+        display.tick_content()
+        now[0] = 40
+        self.assertEqual(display.page(), "clock")
+
+        display.requests.pop("local-manual")
+        display.select("local-manual", "countdown", duration=None)
+        apply_content(display, "countdown.start", "main-timer", 2, None, None)
+        display.select("later", "countdown", duration=None)
+        now[0] = 42
+        display.tick_content()
+        self.assertEqual(display.page(), "countdown")
+
+    def test_triggered_countdown_overlay_visibility(self):
+        config = parse("""
+version: 1
+default: home
+lock_page: privacy
+pages:
+  privacy: [{id: lock-clock, kind: clock, rect: [0,0,1,1]}]
+  home:
+    - {id: timer, kind: countdown, rect: [0,0,1,1], settings: {duration: 2, all_pages: true, on_expiry: hide}}
+    - {id: public-timer, kind: countdown, rect: [0,0,1,1], settings: {duration: 2, all_pages: true, show_when_locked: true}}
+  other: []
+""")
+        display = config.display
+        now = [0]
+        display.clock = display.content.clock = lambda: now[0]
+        registry = builtins(config.disabled)
+
+        def visible_ids():
+            return [tile.id for tile in display.visible(registry)]
+
+        display.unlock_local(lambda: True)
+        self.assertEqual(visible_ids(), [])
+        for target in ("timer", "public-timer"):
+            apply_content(display, "countdown.start", target, None, None, None)
+        display.select("test", "other")
+        self.assertEqual(visible_ids(), ["timer", "public-timer"])
+        display.lock()
+        self.assertEqual(visible_ids(), ["lock-clock", "public-timer"])
+        display.sleeping = True
+        self.assertEqual(visible_ids(), [])
+        display.sleeping = False
+        display.unlock_local(lambda: True)
+        now[0] = 2
+        display.tick_content()
+        self.assertEqual(visible_ids(), ["public-timer"])
+        apply_content(display, "countdown.stop", "public-timer", None, None, None)
+        self.assertEqual(visible_ids(), [])
+
     def test_global_announcement_visibility(self):
         document = """
 version: 1

@@ -34,3 +34,5 @@ def apply_content(display, action, target, seconds, text, expires):
         text=text, expires=expires, return_layout=tile.settings.get("return_layout"),
         hide_on_expiry=tile.settings.get("on_expiry") == "hide",
     )
+    if action in {"countdown.start", "countdown.reset"} and tile.settings.get("return_layout"):
+        display.track_countdown_view(target)

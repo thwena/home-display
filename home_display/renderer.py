@@ -38,11 +38,7 @@ class Canvas(QWidget):
 
     def tick(self):
         self.now = monotonic()
-        def restore(target, page):
-            if page in self.display.pages and page != self.display.lock_page:
-                self.display.requests.pop(f"countdown/{target}", None)
-                self.display.select(f"countdown/{target}", page)
-        self.display.content.tick(restore, self.display.announce_countdown_expiry)
+        self.display.tick_content()
         visible = self.display.visible(self.registry)
         wanted = {self.video.key(tile) for tile in visible
                   if self.registry.modules[tile.kind].uses_video}
@@ -58,7 +54,7 @@ class Canvas(QWidget):
         try:
             diagnostics = self.display.status()["diagnostics"] and self.registry.allows("diagnostics", False)
             for tile in self.display.visible(self.registry):
-                if diagnostics and tile.global_announcement:
+                if diagnostics and tile.global_overlay:
                     self.diagnostics(QRectF(16, 16, min(770, self.width() - 32), 115))
                     diagnostics = False
                 x, y, width, height = tile.rect

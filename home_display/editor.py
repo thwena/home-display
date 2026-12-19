@@ -119,6 +119,7 @@ const controls = () => keyActions(Object.values(documentData.controls || {}).fla
 const allTiles = () => Object.values(documentData.pages).flat();
 const moduleName = kind => kind === "text" ? "announcements" : kind;
 function available(kind) {
+  if (kind === "countdown-overlay") return pages.value !== documentData.lock_page && available("countdown");
   if (kind === "overlay" || kind === "lock-overlay") return pages.value !== documentData.lock_page && available("text");
   if (documentData.disabled_modules?.includes(moduleName(kind))) return false;
   if (pages.value === documentData.lock_page && ["camera","diagnostics"].includes(kind)) return false;
@@ -202,9 +203,9 @@ function grid() {
 }
 function addWidget(original) {
   const choice = get("#kind").value;
-  const overlay = !original && ["overlay","lock-overlay"].includes(choice);
+  const overlay = !original && ["overlay","lock-overlay","countdown-overlay"].includes(choice);
   if (overlay && !available(choice)) return;
-  const kind = overlay ? "text" : original?.kind || get("#kind").value;
+  const kind = overlay ? (choice === "countdown-overlay" ? "countdown" : "text") : original?.kind || get("#kind").value;
   if (!kind || !available(kind)) return;
   const tile = original ? copy(original) : {kind,settings:{}};
   tile.id = uniqueId(kind);
@@ -213,6 +214,7 @@ function addWidget(original) {
   if (!original && kind === "countdown") tile.settings.duration = 300;
   if (overlay) {
     tile.settings = {all_pages:true,background:"#10141c"};
+    if (kind === "countdown") Object.assign(tile.settings, {duration:300,on_expiry:"hide"});
     if (choice === "lock-overlay") tile.settings.show_when_locked = true;
     tile.rect = [.05,.05,.9,.2];
   } else if (!original && kind === "text") tile.settings.text = "Announcement";
@@ -302,6 +304,7 @@ function toolbar() {
   get("#default-page").textContent = startup ? "Startup page" : lock ? "Lock page" : "Set as startup";
   const menu = get("#kind"), last = menu.value;
   menu.replaceChildren(...Object.entries({...kinds,overlay:"Announcement overlay (all unlocked pages)",
+    "countdown-overlay":"Countdown overlay (all unlocked pages)",
     "lock-overlay":"Announcement overlay (including lock screen)"}).map(([kind,name]) => {
     const option = new Option(name,kind); option.disabled = !available(kind); return option;
   }));
@@ -498,6 +501,7 @@ function renderClockSettings() {
       input.type = "number"; input.min = "0.001"; input.max = "86400"; input.step = "any";
       input.value = settings.duration ?? ""; input.required = true;
       field("duration","Duration (s)",input,el => el.valueAsNumber);
+      if (settings.all_pages) toggle("show_when_locked","Include lock screen",false);
       select("on_expiry","On expiry",[["zero","Show zero"],["hide","Hide"]],"zero");
       select("return_layout","Return to",[["","Stay here"],...Object.keys(documentData.pages)
         .filter(n => n !== documentData.lock_page).map(n => [n,n])],"",value => value || undefined);

@@ -65,15 +65,15 @@ def parse(document, *, allow_legacy_ids=False):
                     raise ValueError("Invalid widget settings")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
-                    tile.kind != "text" or type(tile.settings["all_pages"]) is not bool
-                    or (tile.global_announcement and name == raw.get("lock_page"))
+                    tile.kind not in {"text", "countdown"} or type(tile.settings["all_pages"]) is not bool
+                    or (tile.global_overlay and name == raw.get("lock_page"))
                 ):
-                    raise ValueError("Global announcements require an unlocked source page")
+                    raise ValueError("Global overlays require an unlocked source page")
                 if "show_when_locked" in tile.settings and (
-                    tile.kind != "text" or type(tile.settings["show_when_locked"]) is not bool
-                    or (tile.settings["show_when_locked"] and not tile.global_announcement)
+                    tile.kind not in {"text", "countdown"} or type(tile.settings["show_when_locked"]) is not bool
+                    or (tile.settings["show_when_locked"] and not tile.global_overlay)
                 ):
-                    raise ValueError("Lock-screen visibility requires a global announcement")
+                    raise ValueError("Lock-screen visibility requires a global overlay")
                 if tile.kind == "countdown":
                     if "expiry_seconds" in tile.settings:
                         duration(tile.settings["expiry_seconds"])
@@ -99,11 +99,11 @@ def parse(document, *, allow_legacy_ids=False):
                 raise ValueError("Duplicate widget ID within page")
             pages[name] = tuple(tiles)
         if allow_legacy_ids:
-            # Even a legacy layout must never share a global message ID with a lock widget.
+            # Even a legacy layout must never share a global overlay ID with a lock widget.
             from collections import Counter
             counts = Counter(tile.id for tiles in pages.values() for tile in tiles)
-            if any(counts[t.id] > 1 for tiles in pages.values() for t in tiles if t.global_announcement):
-                raise ValueError("Global announcement ID must be unique")
+            if any(counts[t.id] > 1 for tiles in pages.values() for t in tiles if t.global_overlay):
+                raise ValueError("Global overlay ID must be unique")
         default, lock_page = raw["default"], raw.get("lock_page")
         if default == lock_page or default not in pages or lock_page is not None and lock_page not in pages:
             raise ValueError("Invalid default or lock page")
