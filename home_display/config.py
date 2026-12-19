@@ -99,7 +99,7 @@ def parse(document, *, allow_legacy_ids=False):
                         raise LayoutValidationError("Announcement flash speed must be 0.5, 1, or 2 flashes per second")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
-                    tile.kind not in {"text", "countdown"} or type(tile.settings["all_pages"]) is not bool
+                    tile.kind not in {"text", "countdown", "camera"} or type(tile.settings["all_pages"]) is not bool
                     or (tile.global_overlay and name == raw.get("lock_page"))
                 ):
                     raise LayoutValidationError("Global overlays require an unlocked source page")

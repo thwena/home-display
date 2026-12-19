@@ -454,7 +454,8 @@ function renderClockSettings() {
     property("fit","Fit",["contain","cover"],"contain");
     property("quality","Stream",["auto","main","sub"],"auto");
     toggle("show_label","Show camera label",true);
-    toggle("show_by_default","Show camera by default",true);
+    toggle("all_pages","All unlocked pages",false);
+    toggle("show_by_default","Show camera by default",!settings.all_pages);
     return;
   }
   if (tile.kind === "diagnostics") return;
