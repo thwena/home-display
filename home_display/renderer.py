@@ -414,7 +414,7 @@ class Window(QWidget):
         elif "." in action:
             try:
                 apply_content(self.display, action, spec["target"], spec.get("seconds"),
-                              spec.get("text"), spec.get("expires"))
+                              spec.get("text"), spec.get("expires"), fallback_text="Announcement")
             except ValueError:
                 self.setWindowTitle("Home Display — Action unavailable")
         else:

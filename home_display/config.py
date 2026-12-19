@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
+from .capabilities import EXPIRY_ACTIONS
 from .model import Display, Tile
 from .modules import DECK_MODELS, MODULES
 from .modules.clock import validate as validate_appearance
@@ -30,6 +31,15 @@ class LayoutValidationError(ValueError):
     def __init__(self, detail):
         super().__init__("Invalid Home Display configuration")
         self.detail = detail
+
+
+def validate_announcement_action(step):
+    if step["action"] != "announcement.show":
+        return
+    if "text" in step and (not isinstance(step["text"], str) or not 1 <= len(step["text"]) <= 4096):
+        raise LayoutValidationError("Invalid announcement text")
+    if step.get("expires") is not None:
+        duration(step["expires"])
 
 
 def parse(document, *, allow_legacy_ids=False):
@@ -121,8 +131,34 @@ def parse(document, *, allow_legacy_ids=False):
             raise LayoutValidationError("Lock page accepts only public widgets")
         expiry_targets = {tile.id for name, tiles in pages.items() if name != lock_page
                           for tile in tiles if tile.global_announcement and not tile.settings.get("show_when_locked")}
-        for tiles in pages.values():
+        action_targets = {(tile.kind, tile.id): tile for name, tiles in pages.items() if name != lock_page
+                          for tile in tiles}
+        for name, tiles in pages.items():
             for tile in tiles:
+                if "expiry_actions" in tile.settings:
+                    steps = tile.settings["expiry_actions"]
+                    if (tile.kind != "countdown" or name == lock_page or not isinstance(steps, list)
+                            or len(steps) > 8):
+                        raise LayoutValidationError("Expiry actions require an unlocked countdown and at most eight actions")
+                    for step in steps:
+                        if not isinstance(step, dict) or step.get("action") not in EXPIRY_ACTIONS:
+                            raise LayoutValidationError("Invalid countdown expiry action")
+                        action, target = step["action"], step.get("target")
+                        if action == "select":
+                            if target not in pages or target == lock_page:
+                                raise LayoutValidationError("Countdown expiry must select an unlocked layout")
+                            if step.get("duration") is not None:
+                                duration(step["duration"])
+                        elif action.startswith("announcement."):
+                            if ("text", target) not in action_targets:
+                                raise LayoutValidationError("Countdown expiry requires an announcement widget")
+                            validate_announcement_action(step)
+                        elif action.startswith("countdown."):
+                            target_tile = action_targets.get(("countdown", target))
+                            if target_tile is None:
+                                raise LayoutValidationError("Countdown expiry requires a countdown widget")
+                            if action == "countdown.start":
+                                duration(target_tile.settings.get("duration"))
                 if "expiry_announcement" in tile.settings and (
                     tile.kind != "countdown" or tile.settings["expiry_announcement"] not in expiry_targets
                 ):
@@ -196,6 +232,7 @@ def parse(document, *, allow_legacy_ids=False):
             action = button["action"]
             if action == "select" and lock_page is not None and button.get("target") == lock_page:
                 raise LayoutValidationError(f"{control} selects the lock page {lock_page!r}. Use the lock action instead.")
+            validate_announcement_action(button)
             if action == "select" and button.get("duration") is not None:
                 duration(button["duration"])
             if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32

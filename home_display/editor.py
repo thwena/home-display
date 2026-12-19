@@ -120,8 +120,9 @@ const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain t
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean));
 const keyActions = buttons => buttons.flatMap(button => [button, ...(button.then || [])]);
-const controls = () => keyActions(Object.values(documentData.controls || {}).flat())
-  .concat(Object.values(documentData.deck_dials || {}).flatMap(dialActions));
+const controls = (tiles = allTiles()) => keyActions(Object.values(documentData.controls || {}).flat())
+  .concat(Object.values(documentData.deck_dials || {}).flatMap(dialActions),
+    tiles.flatMap(tile => tile.settings?.expiry_actions || []));
 const allTiles = () => Object.values(documentData.pages).flat();
 const moduleName = kind => kind === "text" ? "announcements" : kind;
 function available(kind) {
@@ -174,12 +175,13 @@ get("#rename-page").onclick = () => {
 function referenced(removed) {
   const kept = allTiles().filter(t => !removed.includes(t));
   return kept.some(tile => removed.some(t => t.id === tile.settings?.expiry_announcement)) ||
-    controls().some(b => b.action.includes(".") && removed.some(t =>
+    controls(kept).some(b => b.action.includes(".") && removed.some(t =>
     t.id === b.target && !kept.some(k => k.kind === t.kind && k.id === t.id)));
 }
 get("#delete-page").onclick = () => {
   const name = pages.value;
-  if (controls().some(b => b.action === "select" && b.target === name) || referenced(current()) ||
+  if (controls(allTiles().filter(tile => !current().includes(tile)))
+      .some(b => b.action === "select" && b.target === name) || referenced(current()) ||
       allTiles().some(t => !current().includes(t) && t.settings?.return_layout === name))
     return report(Error("Update controls or countdowns referencing this page or its widgets first."));
   const globalCount = current().filter(t => t.settings?.all_pages).length;
@@ -525,6 +527,7 @@ function renderClockSettings() {
         seconds.value = settings.expiry_seconds ?? 15; seconds.required = true;
         field("expiry_seconds","Announcement duration (s)",seconds,el => el.valueAsNumber);
       }
+      if (pages.value !== documentData.lock_page) renderExpiryActions(fields, tile, settings);
     }
     color("foreground","Text color","#f2f5f8"); color("background","Background","#10141c");
     return;
@@ -624,6 +627,96 @@ function layoutTiming(action, spec) {
     return true;
   }};
 }
+function announcementFields(action, spec) {
+  const panel = document.createElement("span");
+  const text = document.createElement("input"), seconds = document.createElement("input");
+  text.maxLength = 4096; text.value = spec?.text ?? ""; text.placeholder = "Use the widget's text";
+  seconds.type = "number"; seconds.min = ".001"; seconds.max = "86400"; seconds.step = "any";
+  seconds.value = spec?.expires ?? ""; seconds.placeholder = "Until cleared";
+  for (const [title, input] of [["Message",text],["Duration (s)",seconds]]) {
+    const label = document.createElement("label");
+    label.append(title,input); panel.append(label);
+  }
+  function refresh() { panel.hidden = action.value !== "announcement.show"; }
+  refresh();
+  return {panel, text, seconds, refresh, write(step) {
+    if (step.action !== "announcement.show") return true;
+    if (!text.reportValidity() || !seconds.reportValidity()) return false;
+    if (text.value) step.text = text.value; else delete step.text;
+    if (seconds.value) step.expires = seconds.valueAsNumber; else delete step.expires;
+    return true;
+  }};
+}
+function renderExpiryActions(fields, tile, settings) {
+  const group = document.createElement("fieldset"), heading = document.createElement("legend");
+  heading.textContent = "Expiry actions";
+  group.append(heading);
+  const steps = settings.expiry_actions || [];
+  function update(next) {
+    checkpoint();
+    if (next.length) settings.expiry_actions = next;
+    else delete settings.expiry_actions;
+    tile.settings = settings;
+    renderClockSettings();
+    syncYaml();
+  }
+  function targets(action) {
+    if (action === "select") return deckTargets(action);
+    if (!action.includes(".")) return null;
+    const kind = action.startsWith("countdown.") ? "countdown" : "text";
+    return Object.entries(documentData.pages).filter(([name]) => name !== documentData.lock_page)
+      .flatMap(([, widgets]) => widgets.filter(widget => widget.kind === kind
+        && (action !== "countdown.start" || widget.settings?.duration > 0)).map(widget => widget.id));
+  }
+  const actions = Object.entries(deckActions).filter(([action]) =>
+    (["select","auto","lock"].includes(action) || action.includes(".")) && targets(action)?.length !== 0);
+  for (const [index, step] of steps.entries()) {
+    const row = document.createElement("fieldset");
+    const title = document.createElement("legend");
+    title.textContent = "Action "+(index+1);
+    row.append(title);
+    function saveStep(next) { update(steps.map((item,i) => i === index ? next : item)); }
+    function field(label, control, change) {
+      const container = document.createElement("label");
+      container.append(label,control);
+      control.onchange = () => { if (control.reportValidity()) change(); };
+      row.append(container);
+    }
+    const action = document.createElement("select");
+    action.replaceChildren(...actions.map(([value,label]) => new Option(label,value)));
+    action.value = step.action;
+    field("Action", action, () => {
+      const target = targets(action.value)?.[0];
+      saveStep(target === undefined ? {action:action.value} : {action:action.value,target});
+    });
+    const choices = targets(step.action);
+    if (choices) {
+      const target = document.createElement("select");
+      target.replaceChildren(...choices.map(value => new Option(value,value)));
+      target.value = step.target;
+      field("Target", target, () => saveStep({...step,target:target.value}));
+    }
+    if (step.action === "announcement.show") {
+      const message = announcementFields(action, step);
+      const save = () => {
+        const next = {...step};
+        if (message.write(next)) saveStep(next);
+      };
+      message.text.onchange = message.seconds.onchange = save;
+      row.append(message.panel);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.textContent = "Remove action";
+    remove.onclick = () => update(steps.filter((_,i) => i !== index));
+    row.append(remove);
+    group.append(row);
+  }
+  const add = document.createElement("button");
+  add.type = "button"; add.textContent = "Add expiry action"; add.disabled = steps.length >= 8;
+  add.onclick = () => update([...steps,{action:"auto"}]);
+  group.append(add);
+  fields.append(group);
+}
 function renderDeck() {
   const picker = get("#deck-model");
   picker.replaceChildren(new Option("Choose a model", ""),
@@ -686,8 +779,10 @@ function renderDeck() {
     target.replaceChildren(...(choices || []).map(value => new Option(value, value)));
     if (choices?.includes(previous)) target.value = previous;
     timing.refresh();
+    announcement.refresh();
   }
   const timing = layoutTiming(action, original);
+  const announcement = announcementFields(action, original);
   action.onchange = updateTargets;
   updateTargets();
   function appendField(title, input) {
@@ -697,7 +792,7 @@ function renderDeck() {
   }
   appendField("Label", label);
   appendField("Action", action);
-  fields.append(targetLabel,timing.panel);
+  fields.append(targetLabel,timing.panel,announcement.panel);
   const fontSize = document.createElement("input");
   fontSize.type = "number"; fontSize.min = "8"; fontSize.max = "48"; fontSize.step = "1";
   fontSize.value = original?.font_size ?? 18;
@@ -727,21 +822,23 @@ function renderDeck() {
       .map(([value, caption]) => new Option(caption, value)));
     selector.value = spec.action || "auto";
     const timing = layoutTiming(selector, spec);
+    const announcement = announcementFields(selector, spec);
     function targets() {
       const options = deckTargets(selector.value);
       choice.hidden = options === null;
       choice.replaceChildren(...(options || []).map(value => new Option(value,value)));
       if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
       timing.refresh();
+      announcement.refresh();
     }
     selector.onchange = targets; targets();
     const remove = document.createElement("button");
     remove.textContent = "Remove action";
-    const entry = {row, selector, choice, spec, timing};
+    const entry = {row, selector, choice, spec, timing, announcement};
     remove.onclick = () => {
       actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
     };
-    row.append("Then",selector,choice,timing.panel,remove);
+    row.append("Then",selector,choice,timing.panel,announcement.panel,remove);
     steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
   }
   for (const spec of original?.then || []) addRow(spec);
@@ -758,14 +855,14 @@ function renderDeck() {
     const size = Number(fontSize.value);
     if (!Number.isInteger(size) || size < 8 || size > 48) return report(Error("Use a font size from 8 to 48."));
     const following = [];
-    for (const {selector,choice,spec,timing} of actionRows) {
+    for (const {selector,choice,spec,timing,announcement} of actionRows) {
       const options = deckTargets(selector.value);
       if (options && !options.includes(choice.value)) return report(Error("Select a target for each action."));
       const step = selector.value === spec.action ? {...spec} : {};
       step.action = selector.value;
       if (options) step.target = choice.value;
       else delete step.target;
-      if (!timing.write(step)) return;
+      if (!timing.write(step) || !announcement.write(step)) return;
       following.push(step);
     }
     const button = original?.action === action.value ? {...original} : {};
@@ -775,7 +872,7 @@ function renderDeck() {
     else delete button.then;
     if (choices) button.target = target.value;
     else delete button.target;
-    if (!timing.write(button)) return;
+    if (!timing.write(button) || !announcement.write(button)) return;
     checkpoint();
     if (!documentData.controls) documentData.controls = {};
     if (!Object.hasOwn(documentData.controls, deckPage)) documentData.controls[deckPage] = [];
@@ -835,8 +932,11 @@ function renderDials(visible) {
     action.value = original[event]?.action || "";
     field(title, action);
     field(title+" target", target);
+    const announcement = announcementFields(action, original[event]);
+    panel.append(announcement.panel);
     const update = () => {
       const choices = deckTargets(action.value);
+      announcement.refresh();
       target.disabled = !choices;
       target.replaceChildren(...(choices || []).map(value => new Option(value,value)));
       if (action.value === original[event]?.action && choices?.includes(original[event].target)) {
@@ -845,13 +945,13 @@ function renderDials(visible) {
     };
     action.onchange = update;
     update();
-    mappings[event] = {action,target};
+    mappings[event] = {action,target,announcement};
   }
   const apply = document.createElement("button");
   apply.textContent = "Apply dial";
   apply.onclick = () => {
     const dial = {label:label.value.trim()};
-    for (const [event, {action,target}] of Object.entries(mappings)) {
+    for (const [event, {action,target,announcement}] of Object.entries(mappings)) {
       if (!action.value) continue;
       const choices = deckTargets(action.value);
       if (choices && !choices.includes(target.value)) return report(Error("Select a valid dial target."));
@@ -859,6 +959,7 @@ function renderDials(visible) {
       assignment.action = action.value;
       if (choices) assignment.target = target.value;
       else delete assignment.target;
+      if (!announcement.write(assignment)) return;
       dial[event] = assignment;
     }
     if (Object.keys(dial).length > 1 && (!dial.label || dial.label.length > 32)) {

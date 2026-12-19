@@ -137,7 +137,7 @@ class Display:
         self._countdown_view_orders[target] = self._order
 
     def tick_content(self):
-        self.content.tick(self.return_from_countdown, self.announce_countdown_expiry)
+        self.content.tick(self.return_from_countdown, self.finish_countdown)
 
     def return_from_countdown(self, target, page):
         if self._countdown_view_orders.pop(target, None) != self._order:
@@ -163,6 +163,23 @@ class Display:
                  else self.content.countdown_visible(tile.id))
         )
         return local + tuple(sorted(overlays, key=lambda tile: tile.layer))
+
+    def finish_countdown(self, countdown_id):
+        from .capabilities import apply_expiry_action
+
+        self.announce_countdown_expiry(countdown_id)
+        if "countdown" not in self.enabled or "countdown" in self.module_failures:
+            return
+        countdown = next((tile for page, tiles in self.pages.items() if page != self.lock_page
+                          for tile in tiles if tile.kind == "countdown" and tile.id == countdown_id), None)
+        if countdown is None:
+            return
+        for step in countdown.settings.get("expiry_actions", ()):
+            try:
+                apply_expiry_action(self, step)
+            except ValueError:
+                # A configured module can become unavailable at runtime.
+                continue
 
     def announce_countdown_expiry(self, countdown_id):
         if not {"countdown", "announcements"} <= self.enabled:
