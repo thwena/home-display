@@ -40,7 +40,17 @@ class ConfigReload:
         self.display.deck_model = config.display.deck_model
         self.display.deck_dials = config.display.deck_dials
         self.display.module_failures.clear()
+        previous_cameras = {
+            tile.id: (tile.source, tile.settings.get("show_by_default", True))
+            for tiles in self.display.pages.values() for tile in tiles if tile.kind == "camera"
+        }
         self.display.pages = config.display.pages
+        self.display.camera_visibility = {
+            tile.id: self.display.camera_visibility[tile.id]
+            for tiles in self.display.pages.values() for tile in tiles
+            if tile.kind == "camera" and tile.id in self.display.camera_visibility
+            and previous_cameras.get(tile.id) == (tile.source, tile.settings.get("show_by_default", True))
+        } if "camera" in self.display.enabled else {}
         self.display.default = config.display.default
         self.display.lock_page = config.display.lock_page
         self.display.requests = {
