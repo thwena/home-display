@@ -31,11 +31,12 @@ def render(canvas, rect, tile):
         last = feed.wall.astimezone().strftime("%H:%M:%S") if feed.wall else "No frame received"
         age = int(max(0, canvas.now - feed.offline))
         canvas.text(rect, f"OFFLINE\nLast frame  {last}  ·  Outage  {age}s", 23)
-    name = tile.label or tile.source
-    label = QRectF(rect.x(), rect.bottom() - 36, rect.width(), 36)
-    painter.fillRect(label, QColor(8, 12, 18, 215))
-    canvas.text(label.adjusted(12, 0, 0, 0), name, 17,
-              alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    if tile.settings.get("show_label", True):
+        name = tile.label or tile.source
+        label = QRectF(rect.x(), rect.bottom() - 36, rect.width(), 36)
+        painter.fillRect(label, QColor(8, 12, 18, 215))
+        canvas.text(label.adjusted(12, 0, 0, 0), name, 17,
+                  alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
 def pattern(canvas, rect, timestamp, source):
     palette = ("#275d70", "#416681", "#516394", "#387d7d", "#487561", "#906550")
