@@ -70,12 +70,16 @@ class Action(BaseModel):
     expires: float | None = None
 
 
+class EntityStates(BaseModel):
+    states: dict[str, str]
+
+
 def create_app(display, video, bridge, store, secure=True, config_path=None, oidc=None, output_path=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     next_login = 0.0
     started = monotonic()
 
-    def authorize(request, write=False):
+    def authorize(request, write=False, entity_publish=False):
         bearer = request.headers.get("authorization", "")
         browser = not bearer
         token = request.cookies.get("display_session", "") if browser else bearer.removeprefix("Bearer ")
@@ -83,6 +87,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         if not row or row[1].startswith("browser") != browser:
             raise HTTPException(401, "Authentication required")
         actor, scope, csrf = row
+        if (scope == "entity_status") != entity_publish:
+            raise HTTPException(403, "Credential scope is not allowed for this endpoint")
         if write and (scope == "read" or browser and not secrets.compare_digest(
             csrf, request.headers.get("x-csrf-token", "")
         )):
@@ -108,8 +114,17 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             state["streams"] = {}
         return state
 
+    def web_features():
+        return {"web_editor": display.web_editor, "control_api": display.control_api}
+
+    def require_control_api():
+        if not display.control_api:
+            raise HTTPException(404, "Control API disabled")
+
     @app.get("/", response_class=HTMLResponse)
     async def index():
+        if not (display.web_editor or display.control_api):
+            raise HTTPException(404, "Browser interface disabled")
         page = PAGE
         if oidc is not None:
             page = page.replace('<form id="login">', '<a id="sso" href="/v1/oidc/login">Sign in with SSO</a>'
@@ -169,7 +184,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
                             secure=secure, samesite="strict")
         response.headers["Cache-Control"] = "no-store"
         store.audit(body.username, "login")
-        return {"csrf": csrf}
+        return {"csrf": csrf, **web_features()}
 
     @app.get("/v1/session")
     async def session(request: Request, response: Response):
@@ -177,7 +192,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         if not scope.startswith("browser"):
             raise HTTPException(403, "Browser session required")
         response.headers["Cache-Control"] = "no-store"
-        return {"csrf": csrf, "role": scope.removeprefix("browser-") if scope != "browser" else "admin"}
+        return {"csrf": csrf, "role": scope.removeprefix("browser-") if scope != "browser" else "admin",
+                **web_features()}
 
     @app.post("/v1/logout")
     async def logout(request: Request, response: Response):
@@ -189,12 +205,14 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
     @app.get("/v1/health")
     @app.get("/v1/status")
     async def get_status(request: Request, response: Response):
+        require_control_api()
         authorize(request)
         response.headers["Cache-Control"] = "no-store"
         return await bridge.call(status)
 
     @app.post("/v1/actions")
     async def action(body: Action, request: Request):
+        require_control_api()
         actor, scope, _, _ = authorize(request, write=True)
         if scope == "browser-viewer":
             raise HTTPException(403, "Viewer role cannot control the display")
@@ -204,6 +222,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             raise HTTPException(403, "Emergency requests require a separate scope")
 
         def apply():
+            require_control_api()
             if body.action not in capabilities(display)["actions"]:
                 raise HTTPException(403, "Action unavailable")
             if "." in body.action:
@@ -237,11 +256,43 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
 
     @app.get("/v1/capabilities")
     async def discover(request: Request):
+        require_control_api()
         authorize(request)
         return await bridge.call(lambda: capabilities(display))
 
+    @app.get("/v1/entity-status")
+    async def entity_targets(request: Request):
+        authorize(request, entity_publish=True)
+
+        def targets():
+            if "entity_status" not in display.enabled:
+                raise HTTPException(404, "Entity status module disabled")
+            return {"entities": sorted(display.entity_ids())}
+
+        return await bridge.call(targets)
+
+    @app.put("/v1/entity-status")
+    async def publish_entities(body: EntityStates, request: Request):
+        authorize(request, entity_publish=True)
+        if len(body.states) > 100 or any(
+            len(key) > 255 or len(value) > 255 for key, value in body.states.items()
+        ):
+            raise HTTPException(400, "Too many entity states or a value is too long")
+
+        def publish():
+            if "entity_status" not in display.enabled:
+                raise HTTPException(404, "Entity status module disabled")
+            accepted = display.entity_ids() & body.states.keys()
+            expires = display.clock() + 60
+            for entity_id in accepted:
+                display.entity_states[entity_id] = body.states[entity_id], expires
+            return {"accepted": sorted(accepted)}
+
+        return await bridge.call(publish)
+
     @app.post("/v1/output")
     async def select_output(body: dict, request: Request):
+        require_control_api()
         actor, scope, _, _ = authorize(request, write=True)
         if scope not in {"browser", "browser-admin"} or output_path is None:
             raise HTTPException(403, "Output configuration requires the browser administrator")
@@ -277,6 +328,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
 
     @app.get("/editor", response_class=HTMLResponse)
     async def editor(request: Request):
+        if not display.web_editor:
+            raise HTTPException(404, "Web editor disabled")
         from .editor import EDITOR
         _, scope, _, _ = authorize(request)
         if scope not in {"browser", "browser-admin"}:
@@ -288,6 +341,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         })
 
     async def editor_access(request, write=False):
+        if not display.web_editor:
+            raise HTTPException(404, "Web editor disabled")
         actor, scope, _, _ = authorize(request, write=write)
         if scope not in {"browser", "browser-admin"} or config_path is None:
             raise HTTPException(403, "Editor unavailable")
@@ -368,12 +423,12 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             return
         token = header.removeprefix("Bearer ")
         row = store.access(token)
-        if not row or row[1].startswith("browser"):
+        if not display.control_api or not row or row[1] not in {"read", "control", "emergency"}:
             await socket.close(code=1008)
             return
         await socket.accept()
         try:
-            while store.access(token):
+            while display.control_api and store.access(token):
                 await socket.send_json(await bridge.call(status))
                 await asyncio.sleep(1)
             await socket.close(code=1008)
@@ -433,7 +488,7 @@ PAGE = """<!doctype html>
 <script>
 const form = document.querySelector("#login"), controls = document.querySelector("#controls");
 const status = document.querySelector("#status"), layout = document.querySelector("#layout");
-let csrf, outputReady = false;
+let csrf, outputReady = false, controlEnabled = false;
 const outputForm = document.querySelector("#output");
 async function call(path, body) {
   const res = await fetch("/v1/" + path, body === undefined ? {} : {
@@ -462,13 +517,14 @@ async function refresh() {
 }
 function signedIn(session) {
   csrf = session.csrf; form.hidden = true; controls.hidden = false;
-  outputForm.hidden = Boolean(session.role && session.role !== "admin");
+  controlEnabled = session.control_api !== false;
+  outputForm.hidden = !controlEnabled || Boolean(session.role && session.role !== "admin");
   if (document.querySelector("#sso")) document.querySelector("#sso").hidden = true;
-  if (session.role && session.role !== "admin") controls.querySelector("a").hidden = true;
-  if (session.role === "viewer") {
+  controls.querySelector("a").hidden = session.web_editor === false || Boolean(session.role && session.role !== "admin");
+  if (!controlEnabled || session.role === "viewer") {
     controls.querySelectorAll("[data-action],label").forEach(element => element.hidden = true);
   }
-  refresh();
+  if (controlEnabled) refresh();
 }
 form.onsubmit = async event => {
   event.preventDefault();
@@ -490,5 +546,5 @@ outputForm.onsubmit = async event => {
 };
 document.querySelector("#logout").onclick = async () => { await call("logout", {}); location.reload(); };
 call("session").then(signedIn).catch(() => {});
-setInterval(() => { if (csrf) refresh(); }, 3000);
+setInterval(() => { if (csrf && controlEnabled) refresh(); }, 3000);
 </script></body></html>"""

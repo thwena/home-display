@@ -53,6 +53,19 @@ class Display:
     deck_dials: dict = field(default_factory=dict)
     module_failures: dict = field(default_factory=dict)
     content: object = field(default_factory=lambda: Content())
+    entity_states: dict = field(default_factory=dict, init=False)
+    web_editor: bool = True
+    control_api: bool = True
+
+    def entity_ids(self):
+        if "entity_status" not in self.enabled:
+            return set()
+        return {tile.settings["entity_id"] for tiles in self.pages.values()
+                for tile in tiles if tile.kind == "entity_status"}
+
+    def entity_state(self, entity_id):
+        state, expires = self.entity_states.get(entity_id, ("unavailable", 0))
+        return state if self.clock() < expires else "unavailable"
 
     def __post_init__(self):
         self.locked = self.privacy

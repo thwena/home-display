@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from .config import atomic_write, load, save
-from .modules import MODULES, status
+from .modules import LEGACY_WEB_MODULES, MODULES, status
 from .outputs import Output, prepare_environment
 
 
@@ -62,7 +62,7 @@ def main(argv=None):
     admin.add_argument("--replace", action="store_true")
     issue = actions.add_parser("issue-token")
     issue.add_argument("label")
-    issue.add_argument("--scope", choices=["read", "control", "emergency"], default="read")
+    issue.add_argument("--scope", choices=["read", "control", "emergency", "entity_status"], default="read")
     issue.add_argument("--days", type=int, choices=range(1, 366), default=30, metavar="1–365")
     actions.add_parser("revoke-token")
     modules = actions.add_parser("modules")
@@ -124,7 +124,10 @@ def execute(opts):
             else:
                 enabled.discard(opts.name)
             document["modules"] = sorted(enabled)
-            document["disabled_modules"] = [item for item in document.get("disabled_modules", []) if item != opts.name]
+            disabled = [item for item in document.get("disabled_modules", []) if item != opts.name]
+            if opts.operation == "disable" and opts.name in LEGACY_WEB_MODULES:
+                disabled.append(opts.name)
+            document["disabled_modules"] = disabled
             save(opts.config, yaml.safe_dump(document, sort_keys=False))
             return 0
         print(json.dumps(status(enabled), indent=2))

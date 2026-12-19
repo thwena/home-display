@@ -1,5 +1,6 @@
 """YAML validation and same-directory atomic replacement."""
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -7,7 +8,7 @@ from urllib.parse import urlsplit
 
 from .capabilities import EXPIRY_ACTIONS
 from .model import Display, Tile
-from .modules import DECK_MODELS, MODULES
+from .modules import DECK_MODELS, LEGACY_WEB_MODULES, MODULES
 from .modules.clock import validate as validate_appearance
 from .modules.content import duration
 from .outputs import Output
@@ -93,6 +94,11 @@ def parse(document, *, allow_legacy_ids=False):
                     speed = tile.settings["flash_speed"]
                     if tile.kind != "text" or type(speed) not in (int, float) or speed not in (0.5, 1, 2):
                         raise LayoutValidationError("Announcement flash speed must be 0.5, 1, or 2 flashes per second")
+                if tile.kind == "entity_status":
+                    entity_id = tile.settings.get("entity_id", "")
+                    if (not isinstance(entity_id, str) or len(entity_id) > 255
+                            or not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", entity_id)):
+                        raise LayoutValidationError("An entity status widget requires a Home Assistant entity ID")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
                     tile.kind not in {"text", "countdown"} or type(tile.settings["all_pages"]) is not bool
@@ -185,7 +191,7 @@ def parse(document, *, allow_legacy_ids=False):
                        name == "camera" and sources or name == "diagnostics"]
         if not isinstance(desired, list) or set(desired) - MODULES.keys():
             raise LayoutValidationError("Invalid enabled modules")
-        enabled = frozenset(desired) - set(disabled)
+        enabled = (frozenset(desired) | LEGACY_WEB_MODULES) - set(disabled)
         privacy = lock_page is not None or any(
             not registry.modules[tile.kind].public and tile.kind != "diagnostics"
             for tiles in pages.values() for tile in tiles
@@ -262,7 +268,8 @@ def parse(document, *, allow_legacy_ids=False):
             raise LayoutValidationError("Control pages require a main page")
         output = Output(**raw.get("output", {}))
         return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
-                              deck_dials=deck_dials),
+                              deck_dials=deck_dials, web_editor="web_editor" in enabled,
+                              control_api="control_api" in enabled),
                       sources, disabled, gap, delay, controls, output)
     except LayoutValidationError:
         raise
