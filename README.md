@@ -70,7 +70,9 @@ Coordinates are fractional `[x, y, width, height]` in top-left order.
 The camera quality defaults to `auto`, selecting the substream for tiles
 covering at most half the display when it is configured. Use `main` to
 override this selection. The renderer polls the active file and applies
-valid changes on its own thread, relocking the display during the change.
+valid changes on its own thread. Saving in the web editor keeps an unlocked
+display unlocked unless the edit enables privacy. Changes made directly to the
+YAML still follow the normal reload lock behavior.
 Invalid edits leave the running configuration in place.
 
 ```bash

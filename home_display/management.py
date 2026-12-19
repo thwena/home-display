@@ -23,6 +23,7 @@ from .outputs import Output
 class Bridge:
     def __init__(self):
         self.output = None
+        self.note_editor_save = None
         self.queue = Queue(32)
 
     async def call(self, command):
@@ -344,7 +345,10 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             if body.get("revision") != sha256(config_path.read_bytes()).hexdigest():
                 raise HTTPException(409, "Layout changed on disk")
             try:
-                save(config_path, yaml.safe_dump(body["layout"], sort_keys=False))
+                document = yaml.safe_dump(body["layout"], sort_keys=False)
+                save(config_path, document)
+                if bridge.note_editor_save is not None:
+                    bridge.note_editor_save(document)
             except LayoutValidationError as error:
                 raise HTTPException(400, error.detail) from None
             except (KeyError, ValueError):
