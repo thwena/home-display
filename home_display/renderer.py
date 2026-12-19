@@ -506,6 +506,8 @@ def run(display, registry, video, options, gap=8, verify=None, bridge=None, cont
     if not options.demo:
         from .reload import ConfigReload
         reload = ConfigReload(options.config, display, video, window.canvas, apply_controls, options.credentials)
+        if bridge:
+            bridge.note_editor_save = reload.note_editor_save
         reload_timer = QTimer(window)
         reload_timer.timeout.connect(reload.poll)
         reload_timer.start(1000)
