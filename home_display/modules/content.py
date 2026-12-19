@@ -71,13 +71,16 @@ class Content:
         for target, (_, expires) in tuple(self.messages.items()):
             if expires is not None and expires <= now:
                 del self.messages[target]
-        for target, timer in self.timers.items():
-            if timer.deadline is not None and timer.deadline <= now:
-                timer.deadline, timer.expired = None, True
-                if timer.return_layout:
-                    on_expire(target, timer.return_layout)
-                if on_countdown_finished is not None:
-                    on_countdown_finished(target)
+        finished = [(target, timer) for target, timer in self.timers.items()
+                    if timer.deadline is not None and timer.deadline <= now]
+        for target, timer in finished:
+            if timer.deadline is None or timer.deadline > now:
+                continue
+            timer.deadline, timer.expired = None, True
+            if timer.return_layout:
+                on_expire(target, timer.return_layout)
+            if on_countdown_finished is not None:
+                on_countdown_finished(target)
 
     def countdown_visible(self, target):
         timer = self.timers.get(target)
