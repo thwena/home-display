@@ -61,6 +61,7 @@ class Display:
     _save_pin: object = field(default=None, init=False)
     _countdown_view_orders: dict[str, int] = field(default_factory=dict, init=False)
     _lock_callbacks: list = field(default_factory=list, init=False)
+    camera_visibility: dict[str, bool] = field(default_factory=dict, init=False)
 
     def on_lock(self, callback):
         self._lock_callbacks.append(callback)
@@ -154,6 +155,8 @@ class Display:
         local = tuple(
             tile for tile in sorted(self.pages[page], key=lambda tile: tile.layer)
             if not tile.global_overlay and registry.allows(tile.kind, self.locked)
+            and (tile.kind != "camera"
+                 or self.camera_visibility.get(tile.id, tile.settings.get("show_by_default", True)))
         )
         overlays = (
             tile for name, tiles in self.pages.items() if name != self.lock_page

@@ -26,10 +26,15 @@ def capabilities(display):
 
 
 def apply_content(display, action, target, seconds, text, expires, *, fallback_text=None):
-    module = "countdown" if action.startswith("countdown.") else "announcements"
+    module = {"camera": "camera", "countdown": "countdown", "announcement": "announcements"}.get(
+        action.partition(".")[0]
+    )
     caps = capabilities(display)
     if action not in caps["actions"] or target not in caps["widgets"].get(module, ()):
         raise ValueError("Unsupported widget action")
+    if module == "camera":
+        display.camera_visibility[target] = action == "camera.show"
+        return
     candidates = [tile for tile in display.pages[display.page()] if tile.id == target]
     candidates.extend(tile for tiles in display.pages.values() for tile in tiles if tile.id == target)
     tile = next(tile for tile in candidates if tile.kind == MODULES[module].widget)

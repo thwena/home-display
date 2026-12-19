@@ -85,6 +85,10 @@ def parse(document, *, allow_legacy_ids=False):
                     raise LayoutValidationError("Invalid widget")
                 if not isinstance(tile.settings, dict):
                     raise LayoutValidationError("Invalid widget settings")
+                if "show_by_default" in tile.settings and (
+                    tile.kind != "camera" or type(tile.settings["show_by_default"]) is not bool
+                ):
+                    raise LayoutValidationError("Show camera by default must be a checkbox setting on a camera")
                 if "flash" in tile.settings and (
                     tile.kind != "text" or type(tile.settings["flash"]) is not bool
                 ):
