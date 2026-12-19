@@ -97,8 +97,14 @@ async function call(path, method="GET", body) {
   const response = await fetch("/v1/"+path, {method, cache:"no-store",
     headers:{"Content-Type":"application/json","X-CSRF-Token":csrf || ""},
     body:body === undefined ? undefined : JSON.stringify(body)});
-  if (!response.ok) throw Error(response.status === 409 ? "Layout changed on disk. Discard to reload before saving." :
-    response.status === 423 ? "Unlock the display locally to edit." : "Request failed ("+response.status+")");
+  if (!response.ok) {
+    if (response.status === 400) {
+      const error = await response.json().catch(() => null);
+      if (typeof error?.detail === "string" && error.detail) throw Error(error.detail);
+    }
+    throw Error(response.status === 409 ? "Layout changed on disk. Discard to reload before saving." :
+      response.status === 423 ? "Unlock the display locally to edit." : "Request failed ("+response.status+")");
+  }
   return response.json();
 }
 function snapshot() { return {layout:copy(documentData),page:pages.value,index:selected}; }

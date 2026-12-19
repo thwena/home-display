@@ -314,7 +314,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
     @app.post("/v1/editor/{operation}")
     async def translate_layout(operation: str, body: dict, request: Request):
         import yaml
-        from .config import parse
+        from .config import LayoutValidationError, parse
         await editor_access(request, write=True)
         try:
             if operation == "parse":
@@ -327,6 +327,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
                 document = yaml.safe_dump(body["layout"], sort_keys=False)
                 parse(document, allow_legacy_ids=True)
                 return {"yaml": document}
+        except LayoutValidationError as error:
+            raise HTTPException(400, error.detail) from None
         except (KeyError, TypeError, ValueError):
             raise HTTPException(400, "Invalid layout document") from None
         raise HTTPException(404, "Unknown editor operation")
@@ -334,7 +336,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
     @app.put("/v1/editor")
     async def write_layout(body: dict, request: Request):
         import yaml
-        from .config import save
+        from .config import LayoutValidationError, save
         actor = await editor_access(request, write=True)
         def write():
             if display.locked or display.sleeping:
@@ -343,6 +345,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
                 raise HTTPException(409, "Layout changed on disk")
             try:
                 save(config_path, yaml.safe_dump(body["layout"], sort_keys=False))
+            except LayoutValidationError as error:
+                raise HTTPException(400, error.detail) from None
             except (KeyError, ValueError):
                 raise HTTPException(400, "Invalid layout document") from None
             return {"saved": True}

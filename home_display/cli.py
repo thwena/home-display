@@ -149,6 +149,7 @@ def execute(opts):
             raise ValueError("Credentials do not match")
         if opts.command == "enroll-pin":
             enroll_pin(opts.state_dir, secret, opts.replace)
+            print(f"PIN enrolled successfully in {opts.state_dir}")
         else:
             Store(opts.state_dir).enroll(opts.username, secret, opts.replace)
         return 0

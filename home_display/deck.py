@@ -8,11 +8,12 @@ from .modules import DECK_MODELS
 
 
 class Keypad:
-    def __init__(self, verifier, unlock, timeout=20, clock=monotonic):
+    def __init__(self, verifier, unlock, timeout=20, clock=monotonic, key_count=6):
         self.verifier = verifier
         self.unlock = unlock
         self.timeout = timeout
         self.clock = clock
+        self.clear_key = min(6, key_count - 1)
         self.length = 0
         self.value = ""
         self.started = None
@@ -28,13 +29,16 @@ class Keypad:
 
     def key(self, index, pressed, when):
         self.refresh()
-        if not 0 <= index < 6:
+        if not 0 <= index <= self.clear_key:
             return
         if pressed:
             self.started = (index, when)
             self.expires = self.clock() + self.timeout
         elif self.started and self.started[0] == index:
-            if when - self.started[1] >= .8:
+            held = when - self.started[1] >= .8
+            # The Mini shares its last key with digit 6 for existing PINs.
+            shared_six = self.clear_key == 5 and index == self.clear_key and held
+            if not shared_six and (index == self.clear_key or held):
                 self.clear()
                 return
             self.started = None
@@ -161,10 +165,11 @@ class Deck:
 
 def attach(window, verify):
     display = window.display
-    keypad = Keypad(verify, lambda check: (display.unlock_local(check), window.refresh()))
-    keypad.length = verify.record().get("length", 0)
     _, rows, columns = DECK_MODELS[display.deck_model]
     key_count = rows * columns
+    keypad = Keypad(verify, lambda check: (display.unlock_local(check), window.refresh()),
+                    key_count=key_count)
+    keypad.length = verify.record().get("length", 0)
     deck = Deck(rows, columns, plus=display.deck_model == "plus")
     clear = keypad.clear
     display.on_lock(clear)
@@ -186,8 +191,9 @@ def attach(window, verify):
         keypad.refresh()
         if display.locked:
             if keypad.length:
-                labels = tuple(str(index) if index != 6 else f"6  [{len(keypad.value)}]"
-                               for index in range(1, 7))
+                digits = tuple(str(index) for index in range(1, keypad.clear_key + 1))
+                clear_label = f"Clear [{len(keypad.value)}]" if keypad.value else "Clear"
+                labels = (*digits, clear_label)
             else:
                 labels = ("PIN setup",)
         else:
