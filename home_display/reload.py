@@ -13,6 +13,11 @@ class ConfigReload:
         self.credentials = credentials
         self.previous = path.read_bytes()
         self.invalid = False
+        self.editor_document = None
+
+    def note_editor_save(self, document):
+        encoded = document.encode()
+        self.editor_document = encoded if encoded != self.previous else None
 
     def poll(self):
         try:
@@ -20,13 +25,17 @@ class ConfigReload:
             if document == self.previous:
                 return
             self.previous = document
+            editor_save = document == self.editor_document
+            self.editor_document = None
             config = parse(document)
         except (OSError, ValueError):
             self.invalid = True
             return
         self.invalid = False
+        enables_privacy = config.display.privacy and not self.display.privacy
         self.display.privacy = config.display.privacy
-        self.display.lock()
+        if not editor_save or enables_privacy:
+            self.display.lock()
         self.display.enabled = config.display.enabled
         self.display.deck_model = config.display.deck_model
         self.display.deck_dials = config.display.deck_dials
