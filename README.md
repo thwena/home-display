@@ -41,9 +41,12 @@ sudo apt install python3-pyside6.qtwidgets python3-gi python3-yaml python3-argon
 
 Copy the example to a local location and replace the documentation endpoints with
 RTSP restreams. When the server requires credentials, put them in an owner-only
-JSON file with source IDs mapped to username/password pairs and pass
+JSON file with credential IDs mapped to username/password pairs and pass
 `--credentials /path/to/rtsp.json`. Keep the credentials file at mode 0600.
-Main and substreams share the same source credentials. Audio is excluded at the
+Set **Credential ID** in the Cameras tab (`credential_id` in YAML) to reuse
+one entry across multiple camera sources. Omit it to look up credentials by
+source ID, as in existing layouts. Main and substreams share the same
+credentials. Audio is excluded at the
 GStreamer source. Decoders are shared by source and selected quality, and
 inactive decoders stop after the configured grace period. Diagnostics show
 the decoder elements reported by GStreamer.
