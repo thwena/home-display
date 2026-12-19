@@ -81,6 +81,10 @@ def parse(document, *, allow_legacy_ids=False):
                     raise LayoutValidationError("Invalid widget")
                 if not isinstance(tile.settings, dict):
                     raise LayoutValidationError("Invalid widget settings")
+                if "flash" in tile.settings and (
+                    tile.kind != "text" or type(tile.settings["flash"]) is not bool
+                ):
+                    raise LayoutValidationError("Flash must be a checkbox setting on an announcement")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
                     tile.kind not in {"text", "countdown"} or type(tile.settings["all_pages"]) is not bool
