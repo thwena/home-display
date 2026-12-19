@@ -3,7 +3,7 @@ from math import cos, sin, tau
 from time import monotonic
 
 from PySide6.QtCore import QPointF, QLineF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -353,6 +353,9 @@ class Window(QWidget):
         self.controls = QHBoxLayout(self.controls_widget)
         self.controls.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.controls_widget)
+        if not demo and verify is not None:
+            self.unlock_shortcut = QShortcut(QKeySequence("Ctrl+Shift+U"), self)
+            self.unlock_shortcut.activated.connect(self.unlock)
         display.on_lock(self.refresh)
         self.refresh()
 
@@ -363,7 +366,7 @@ class Window(QWidget):
                 button.hide()
                 button.deleteLater()
         if self.display.locked:
-            actions = [("Unlock demo" if self.demo else "Unlock", self.unlock)]
+            actions = [("Unlock demo", self.unlock)] if self.demo else []
         elif self.control_pages:
             actions = [(spec["label"], lambda spec=spec: self.run_key(spec))
                        for spec in self.control_pages[self.control_page]]
@@ -381,8 +384,8 @@ class Window(QWidget):
             actions += [("Auto", self.display.resume), ("Pin Layout", self.pin), ("More", self.toggle_more)]
         self.actions = actions
         physical_deck = self.display.deck_model is not None and "streamdeck" in self.display.enabled
-        show_controls = self.demo or self.display.locked or (
-            not physical_deck and (self.display.privacy or bool(self.control_pages))
+        show_controls = self.demo or (
+            not self.display.locked and not physical_deck and (self.display.privacy or bool(self.control_pages))
         )
         self.controls_widget.setVisible(show_controls)
         if not show_controls:
@@ -426,6 +429,8 @@ class Window(QWidget):
         self.refresh()
 
     def unlock(self):
+        if not self.display.locked or self.display.sleeping:
+            return
         if self.demo:
             self.display.unlock_local(lambda: True)
         elif self.verify:
