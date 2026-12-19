@@ -72,7 +72,8 @@ select,input{max-width:100%}
 <label>Source ID <input id="camera-id" required></label>
 <label>Main RTSP URL <input id="camera-main" type="url" required placeholder="rtsp://camera-address:554/stream1"></label>
 <label>Substream RTSP URL <input id="camera-sub" type="url" placeholder="rtsp://camera-address:554/stream2"></label>
-<p>Use URLs without credentials. For authenticated cameras, configure credentials separately using the source ID.</p>
+<label>Credential ID <input id="camera-credential" placeholder="Defaults to the source ID"></label>
+<p>Use URLs without credentials. Cameras can share a credential ID from your credentials file.</p>
 <button id="camera-apply" type="submit">Add source</button>
 <button id="camera-delete" type="button" hidden>Delete source</button>
 </form>
@@ -1060,6 +1061,7 @@ function renderCameras() {
   get("#camera-id").value = cameraSource;
   get("#camera-main").value = source.main ?? "";
   get("#camera-sub").value = source.sub ?? "";
+  get("#camera-credential").value = source.credential_id ?? "";
   get("#camera-apply").textContent = cameraSource ? "Apply source" : "Add source";
   get("#camera-delete").hidden = !cameraSource;
 }
@@ -1079,6 +1081,7 @@ get("#camera-form").onsubmit = event => {
   event.preventDefault();
   const id = get("#camera-id").value.trim();
   const main = get("#camera-main").value.trim(), sub = get("#camera-sub").value.trim();
+  const credentialId = get("#camera-credential").value.trim();
   const sources = documentData.sources || {};
   if (!id || ["__proto__","constructor","prototype"].includes(id)
       || (id !== cameraSource && Object.hasOwn(sources,id)))
@@ -1086,7 +1089,10 @@ get("#camera-form").onsubmit = event => {
   if (!validCameraUrl(main) || (sub && !validCameraUrl(sub)))
     return report(Error("Enter RTSP or RTSPS URLs without credentials, query strings, or fragments."));
   checkpoint();
-  documentData.sources = {...sources,[id]:sub ? {main,sub} : {main}};
+  const source = {main};
+  if (sub) source.sub = sub;
+  if (credentialId) source.credential_id = credentialId;
+  documentData.sources = {...sources,[id]:source};
   const renamed = cameraSource && cameraSource !== id;
   if (renamed) {
     delete documentData.sources[cameraSource];
@@ -1096,7 +1102,8 @@ get("#camera-form").onsubmit = event => {
   }
   cameraSource = id;
   draw(); syncYaml();
-  if (renamed) message.textContent = "Camera ID updated. Update any external credentials to use the new ID.";
+  if (renamed && !credentialId)
+    message.textContent = "Camera ID updated. Set Credential ID to keep using the previous credentials entry.";
 };
 get("#camera-delete").onclick = () => {
   if (!cameraSource) return;
