@@ -244,6 +244,8 @@ def parse(document, *, allow_legacy_ids=False):
                     if not isinstance(step, dict) or "then" in step:
                         raise LayoutValidationError("Invalid key action step")
                     actions.append((f"{control}, action {index}", dict(step, label=button["label"])))
+        widget_actions = {action: MODULES[name].widget
+                          for name in ("camera", "countdown", "announcements") for action in MODULES[name].actions}
         for control, button in actions:
             action = button["action"]
             if action == "select" and lock_page is not None and button.get("target") == lock_page:
@@ -253,12 +255,12 @@ def parse(document, *, allow_legacy_ids=False):
                 duration(button["duration"])
             if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
                     or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
-                                   "restore", *MODULES["countdown"].actions, *MODULES["announcements"].actions}
+                                   "restore", *widget_actions}
                     or action == "select" and button.get("target") not in pages
                     or action == "page" and button.get("target") not in controls
                     or "." in action and not any(
                         tile.id == button.get("target")
-                        and tile.kind == ("countdown" if action.startswith("countdown.") else "text")
+                        and tile.kind == widget_actions.get(action)
                         for tiles in pages.values() for tile in tiles
                     )):
                 raise LayoutValidationError(f"{control} has an invalid action, label, or target.")
