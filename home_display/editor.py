@@ -142,7 +142,8 @@ function restore(from,to) {
 }
 const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
-  ["left","right","press"].map(event => dial[event]).filter(Boolean));
+  ["left","right","press"].map(event => dial[event]).filter(Boolean)
+    .flatMap(step => [step, ...(step.then || [])]));
 const keyActions = buttons => buttons.flatMap(button => [button, ...(button.then || [])]);
 const controls = (tiles = allTiles()) => keyActions(Object.values(documentData.controls || {}).flat())
   .concat(Object.values(documentData.deck_dials || {}).flatMap(dialActions),
@@ -703,8 +704,8 @@ function renderExpiryActions(fields, tile, settings) {
       .flatMap(([, widgets]) => widgets.filter(widget => widget.kind === kind
         && (action !== "countdown.start" || widget.settings?.duration > 0)).map(widget => widget.id));
   }
-  const actions = Object.entries(deckActions).filter(([action]) =>
-    (["select","auto","lock"].includes(action) || /^(announcement|countdown)[.]/.test(action))
+  const actions = Object.entries({...deckActions,wait:"Wait"}).filter(([action]) =>
+    (["select","auto","lock","wait"].includes(action) || /^(announcement|countdown)[.]/.test(action))
       && targets(action)?.length !== 0);
   for (const [index, step] of steps.entries()) {
     const row = document.createElement("fieldset");
@@ -722,6 +723,7 @@ function renderExpiryActions(fields, tile, settings) {
     action.replaceChildren(...actions.map(([value,label]) => new Option(label,value)));
     action.value = step.action;
     field("Action", action, () => {
+      if (action.value === "wait") return saveStep({action:"wait",seconds:5});
       const target = targets(action.value)?.[0];
       saveStep(target === undefined ? {action:action.value} : {action:action.value,target});
     });
@@ -731,6 +733,12 @@ function renderExpiryActions(fields, tile, settings) {
       target.replaceChildren(...choices.map(value => new Option(value,value)));
       target.value = step.target;
       field("Target", target, () => saveStep({...step,target:target.value}));
+    }
+    if (step.action === "wait") {
+      const seconds = document.createElement("input");
+      seconds.type = "number"; seconds.min = ".001"; seconds.max = "86400"; seconds.step = "any";
+      seconds.required = true; seconds.value = step.seconds;
+      field("Wait (s)",seconds,() => saveStep({...step,seconds:seconds.valueAsNumber}));
     }
     if (step.action === "announcement.show") {
       const message = announcementFields(action, step);
@@ -752,6 +760,81 @@ function renderExpiryActions(fields, tile, settings) {
   add.onclick = () => update([...steps,{action:"auto"}]);
   group.append(add);
   fields.append(group);
+}
+function waitFields(action, spec) {
+  const input = document.createElement("input"), label = document.createElement("label");
+  input.type = "number"; input.min = ".001"; input.max = "86400"; input.step = "any";
+  input.required = true; input.value = spec?.action === "wait" ? spec.seconds ?? 5 : 5;
+  label.append("Wait (s)",input);
+  return {label, refresh() { label.hidden = action.value !== "wait"; }, write(step) {
+    if (step.action !== "wait") return true;
+    if (!input.reportValidity()) return false;
+    step.seconds = input.valueAsNumber;
+    return true;
+  }};
+}
+function followupFields(panel, initial) {
+  const steps = document.createElement("div");
+  const actionRows = [];
+  const addStep = document.createElement("button");
+  addStep.textContent = "Add action";
+  function addRow(spec = {}) {
+    if (actionRows.length >= 7) return;
+    const row = document.createElement("div");
+    const selector = document.createElement("select"), choice = document.createElement("select");
+    selector.setAttribute("aria-label", "Additional action");
+    choice.setAttribute("aria-label", "Additional action target");
+    selector.replaceChildren(...Object.entries({...deckActions,wait:"Wait"})
+      .filter(([value]) => deckTargets(value)?.length !== 0)
+      .map(([value, caption]) => new Option(caption, value)));
+    selector.value = spec.action || "auto";
+    const timing = layoutTiming(selector, spec);
+    const announcement = announcementFields(selector, spec);
+    const wait = document.createElement("input"), waitLabel = document.createElement("label");
+    wait.type = "number"; wait.min = ".001"; wait.max = "86400"; wait.step = "any";
+    wait.required = true; wait.value = spec.action === "wait" ? spec.seconds ?? 5 : 5;
+    waitLabel.append("Wait (s)",wait);
+    function targets() {
+      const options = deckTargets(selector.value);
+      choice.hidden = options === null;
+      choice.replaceChildren(...(options || []).map(value => new Option(value,value)));
+      if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
+      timing.refresh();
+      announcement.refresh();
+      waitLabel.hidden = selector.value !== "wait";
+    }
+    selector.onchange = targets; targets();
+    const remove = document.createElement("button");
+    remove.textContent = "Remove action";
+    const entry = {row, selector, choice, spec, timing, announcement, wait};
+    remove.onclick = () => {
+      actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
+    };
+    row.append("Then",selector,choice,timing.panel,announcement.panel,waitLabel,remove);
+    steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
+  }
+  for (const spec of initial) addRow(spec);
+  addStep.onclick = () => addRow();
+  panel.append(steps,addStep);
+  return () => {
+    const following = [];
+    for (const {selector,choice,spec,timing,announcement,wait} of actionRows) {
+      if (selector.value === "wait") {
+        if (!wait.reportValidity()) return null;
+        following.push({action:"wait",seconds:wait.valueAsNumber});
+        continue;
+      }
+      const options = deckTargets(selector.value);
+      if (options && !options.includes(choice.value)) { report(Error("Select a target for each action.")); return null; }
+      const step = selector.value === spec.action ? {...spec} : {};
+      step.action = selector.value;
+      if (options) step.target = choice.value;
+      else delete step.target;
+      if (!timing.write(step) || !announcement.write(step)) return null;
+      following.push(step);
+    }
+    return following;
+  };
 }
 function renderDeck() {
   const picker = get("#deck-model");
@@ -800,7 +883,7 @@ function renderDeck() {
   label.maxLength = 32;
   label.required = true;
   const action = document.createElement("select");
-  action.replaceChildren(...Object.entries(deckActions)
+  action.replaceChildren(...Object.entries({...deckActions,wait:"Wait"})
     .filter(([value]) => deckTargets(value)?.length !== 0)
     .map(([value, caption]) => new Option(caption, value)));
   action.value = original?.action || "auto";
@@ -816,9 +899,11 @@ function renderDeck() {
     if (choices?.includes(previous)) target.value = previous;
     timing.refresh();
     announcement.refresh();
+    wait.refresh();
   }
   const timing = layoutTiming(action, original);
   const announcement = announcementFields(action, original);
+  const wait = waitFields(action, original);
   action.onchange = updateTargets;
   updateTargets();
   function appendField(title, input) {
@@ -828,7 +913,7 @@ function renderDeck() {
   }
   appendField("Label", label);
   appendField("Action", action);
-  fields.append(targetLabel,timing.panel,announcement.panel);
+  fields.append(targetLabel,timing.panel,announcement.panel,wait.label);
   const fontSize = document.createElement("input");
   fontSize.type = "number"; fontSize.min = "8"; fontSize.max = "48"; fontSize.step = "1";
   fontSize.value = original?.font_size ?? 18;
@@ -843,48 +928,7 @@ function renderDeck() {
     appendField(caption, input);
     keyColors[name] = input;
   }
-  const steps = document.createElement("div");
-  const actionRows = [];
-  const addStep = document.createElement("button");
-  addStep.textContent = "Add action";
-  function addRow(spec = {}) {
-    if (actionRows.length >= 7) return;
-    const row = document.createElement("div");
-    const selector = document.createElement("select"), choice = document.createElement("select");
-    selector.setAttribute("aria-label", "Additional action");
-    choice.setAttribute("aria-label", "Additional action target");
-    selector.replaceChildren(...Object.entries({...deckActions,wait:"Wait"})
-      .filter(([value]) => deckTargets(value)?.length !== 0)
-      .map(([value, caption]) => new Option(caption, value)));
-    selector.value = spec.action || "auto";
-    const timing = layoutTiming(selector, spec);
-    const announcement = announcementFields(selector, spec);
-    const wait = document.createElement("input"), waitLabel = document.createElement("label");
-    wait.type = "number"; wait.min = ".001"; wait.max = "86400"; wait.step = "any";
-    wait.required = true; wait.value = spec.action === "wait" ? spec.seconds ?? 5 : 5;
-    waitLabel.append("Wait (s)",wait);
-    function targets() {
-      const options = deckTargets(selector.value);
-      choice.hidden = options === null;
-      choice.replaceChildren(...(options || []).map(value => new Option(value,value)));
-      if (selector.value === spec.action && options?.includes(spec.target)) choice.value = spec.target;
-      timing.refresh();
-      announcement.refresh();
-      waitLabel.hidden = selector.value !== "wait";
-    }
-    selector.onchange = targets; targets();
-    const remove = document.createElement("button");
-    remove.textContent = "Remove action";
-    const entry = {row, selector, choice, spec, timing, announcement, wait};
-    remove.onclick = () => {
-      actionRows.splice(actionRows.indexOf(entry),1); row.remove(); addStep.disabled = false;
-    };
-    row.append("Then",selector,choice,timing.panel,announcement.panel,waitLabel,remove);
-    steps.append(row); actionRows.push(entry); addStep.disabled = actionRows.length === 7;
-  }
-  for (const spec of original?.then || []) addRow(spec);
-  addStep.onclick = () => addRow();
-  fields.append(steps,addStep);
+  const readFollowing = followupFields(fields, original?.then || []);
   const apply = document.createElement("button");
   apply.textContent = original ? "Apply key" : "Add key";
   apply.onclick = () => {
@@ -895,22 +939,8 @@ function renderDeck() {
     }
     const size = Number(fontSize.value);
     if (!Number.isInteger(size) || size < 8 || size > 48) return report(Error("Use a font size from 8 to 48."));
-    const following = [];
-    for (const {selector,choice,spec,timing,announcement,wait} of actionRows) {
-      if (selector.value === "wait") {
-        if (!wait.reportValidity()) return;
-        following.push({action:"wait",seconds:wait.valueAsNumber});
-        continue;
-      }
-      const options = deckTargets(selector.value);
-      if (options && !options.includes(choice.value)) return report(Error("Select a target for each action."));
-      const step = selector.value === spec.action ? {...spec} : {};
-      step.action = selector.value;
-      if (options) step.target = choice.value;
-      else delete step.target;
-      if (!timing.write(step) || !announcement.write(step)) return;
-      following.push(step);
-    }
+    const following = readFollowing();
+    if (!following) return;
     const button = original?.action === action.value ? {...original} : {};
     Object.assign(button, {label:title, action:action.value, font_size:size,
       foreground:keyColors.foreground.value, background:keyColors.background.value});
@@ -918,7 +948,7 @@ function renderDeck() {
     else delete button.then;
     if (choices) button.target = target.value;
     else delete button.target;
-    if (!timing.write(button) || !announcement.write(button)) return;
+    if (!timing.write(button) || !announcement.write(button) || !wait.write(button)) return;
     checkpoint();
     if (!documentData.controls) documentData.controls = {};
     if (!Object.hasOwn(documentData.controls, deckPage)) documentData.controls[deckPage] = [];
@@ -972,17 +1002,19 @@ function renderDials(visible) {
   const mappings = {};
   for (const [event, title] of [["left","Turn left"],["right","Turn right"],["press","Press"]]) {
     const action = document.createElement("select"), target = document.createElement("select");
-    action.replaceChildren(new Option("Unassigned",""), ...Object.entries(deckActions)
+    action.replaceChildren(new Option("Unassigned",""), ...Object.entries({...deckActions,wait:"Wait"})
       .filter(([value]) => deckTargets(value)?.length !== 0)
       .map(([value, caption]) => new Option(caption,value)));
     action.value = original[event]?.action || "";
     field(title, action);
     field(title+" target", target);
     const announcement = announcementFields(action, original[event]);
-    panel.append(announcement.panel);
+    const wait = waitFields(action, original[event]);
+    panel.append(announcement.panel,wait.label);
     const update = () => {
       const choices = deckTargets(action.value);
       announcement.refresh();
+      wait.refresh();
       target.disabled = !choices;
       target.replaceChildren(...(choices || []).map(value => new Option(value,value)));
       if (action.value === original[event]?.action && choices?.includes(original[event].target)) {
@@ -991,13 +1023,16 @@ function renderDials(visible) {
     };
     action.onchange = update;
     update();
-    mappings[event] = {action,target,announcement};
+    const following = document.createElement("div");
+    panel.append(following);
+    const readFollowing = followupFields(following, original[event]?.then || []);
+    mappings[event] = {action,target,announcement,readFollowing,wait};
   }
   const apply = document.createElement("button");
   apply.textContent = "Apply dial";
   apply.onclick = () => {
     const dial = {label:label.value.trim()};
-    for (const [event, {action,target,announcement}] of Object.entries(mappings)) {
+    for (const [event, {action,target,announcement,readFollowing,wait}] of Object.entries(mappings)) {
       if (!action.value) continue;
       const choices = deckTargets(action.value);
       if (choices && !choices.includes(target.value)) return report(Error("Select a valid dial target."));
@@ -1005,7 +1040,11 @@ function renderDials(visible) {
       assignment.action = action.value;
       if (choices) assignment.target = target.value;
       else delete assignment.target;
-      if (!announcement.write(assignment)) return;
+      if (!announcement.write(assignment) || !wait.write(assignment)) return;
+      const steps = readFollowing();
+      if (!steps) return;
+      if (steps.length) assignment.then = steps;
+      else delete assignment.then;
       dial[event] = assignment;
     }
     if (Object.keys(dial).length > 1 && (!dial.label || dial.label.length > 32)) {
