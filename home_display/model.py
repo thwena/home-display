@@ -21,7 +21,11 @@ class Tile:
 
     @property
     def global_overlay(self):
-        return self.kind in {"text", "countdown"} and self.settings.get("all_pages", False)
+        return self.kind in {"text", "countdown", "camera"} and self.settings.get("all_pages", False)
+
+    @property
+    def camera_visible_by_default(self):
+        return self.settings.get("show_by_default", not self.global_overlay)
 
     @property
     def global_announcement(self):
@@ -148,6 +152,20 @@ class Display:
         self.requests.pop("local-manual", None)
         self.select("local-manual", page, duration=None)
 
+    def camera_visible(self, tile):
+        return self.camera_visibility.get(tile.id, tile.camera_visible_by_default)
+
+    def overlay_visible(self, tile, registry):
+        if not tile.global_overlay or not registry.allows(tile.kind, self.locked):
+            return False
+        if self.locked and not tile.settings.get("show_when_locked", False):
+            return False
+        if tile.kind == "camera":
+            return self.camera_visible(tile)
+        if tile.global_announcement:
+            return tile.id in self.content.messages
+        return self.content.countdown_visible(tile.id)
+
     def visible(self, registry):
         if self.sleeping:
             return ()
@@ -156,14 +174,11 @@ class Display:
             tile for tile in sorted(self.pages[page], key=lambda tile: tile.layer)
             if not tile.global_overlay and registry.allows(tile.kind, self.locked)
             and (tile.kind != "camera"
-                 or self.camera_visibility.get(tile.id, tile.settings.get("show_by_default", True)))
+                 or self.camera_visible(tile))
         )
         overlays = (
             tile for name, tiles in self.pages.items() if name != self.lock_page
-            for tile in tiles if tile.global_overlay and registry.allows(tile.kind, False)
-            and (not self.locked or tile.settings.get("show_when_locked", False))
-            and (tile.id in self.content.messages if tile.global_announcement
-                 else self.content.countdown_visible(tile.id))
+            for tile in tiles if self.overlay_visible(tile, registry)
         )
         return local + tuple(sorted(overlays, key=lambda tile: tile.layer))
 
