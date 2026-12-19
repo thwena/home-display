@@ -447,6 +447,7 @@ function renderClockSettings() {
     property("source","Camera source ID",Object.keys(documentData.sources),tile.source);
     property("fit","Fit",["contain","cover"],"contain");
     property("quality","Stream",["auto","main","sub"],"auto");
+    toggle("show_label","Show camera label",true);
     return;
   }
   if (tile.kind === "diagnostics") return;
