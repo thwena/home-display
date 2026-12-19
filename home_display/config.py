@@ -54,6 +54,10 @@ def parse(document, *, allow_legacy_ids=False):
             if not isinstance(source, str) or not source or "main" not in streams:
                 raise LayoutValidationError("Each source requires an ID and a main stream")
             for quality, location in streams.items():
+                if quality == "credential_id":
+                    if not isinstance(location, str) or not location.strip() or location != location.strip():
+                        raise LayoutValidationError("Camera credential ID must be non-empty text without surrounding spaces")
+                    continue
                 url = urlsplit(location)
                 if (quality not in {"main", "sub"} or url.scheme not in {"rtsp", "rtsps"}
                         or not url.hostname or "@" in url.netloc or url.query or url.fragment):
