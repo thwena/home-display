@@ -26,7 +26,7 @@ button{cursor:pointer;border-radius:.35rem}
 button:disabled{opacity:.55;cursor:default}
 button:not(:disabled):hover,.tile.active{outline:2px solid #a5e7dc}
 #save,#add-widget{background:#a5e7dc;color:#102428;font-weight:bold}
-#board{width:100%;max-width:900px;isolation:isolate;overflow:hidden;border:1px solid #586679}
+#board{width:100%;max-width:min(900px,calc(80vh * var(--layout-ratio, 1.7778)));isolation:isolate;overflow:hidden;border:1px solid #586679}
 .tile{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .tile.active{outline-offset:-3px;background:#24677e}
 .tile .handle{width:14px;height:14px}
@@ -61,7 +61,8 @@ select,input{max-width:100%}
 <div class="toolbar"><label>Type <select id="kind"></select></label><button id="add-widget">Add widget</button>
 <button id="preset">Even grid</button>
 <label>Grid snap <select id="grid-snap">
-<option value="0">Off</option><option value="0.01">1%</option>
+<option value="0">Off</option><option value="0.0025">0.25%</option>
+<option value="0.005">0.5%</option><option value="0.01">1%</option>
 <option value="0.025">2.5%</option><option value="0.05" selected>5%</option><option value="0.1">10%</option>
 </select></label>
 <label>Lock after display disable (seconds) <input id="sleep-lock-seconds" type="number" min="0" max="86400" step="1" required></label>
@@ -388,7 +389,7 @@ function renderGeometry() {
   if (!tile) return;
   ["X","Y","Width","Height"].forEach((name,index) => {
     const label = document.createElement("label"), input = document.createElement("input");
-    label.textContent = name; input.type = "number"; input.step = ".01";
+    label.textContent = name; input.type = "number"; input.step = gridSnap.value === "0" ? "any" : gridSnap.value;
     input.min = "0"; input.max = "1"; input.value = tile.rect[index]; label.append(input);
     input.onchange = () => {
       const rect = [...tile.rect]; rect[index] = input.valueAsNumber;
@@ -1229,6 +1230,7 @@ function updateGrid() {
 }
 gridSnap.onchange = () => {
   updateGrid();
+  renderGeometry();
   try { localStorage.setItem(gridPreference,gridSnap.value); }
   catch { /* Keep the selected grid for this session. */ }
 };
@@ -1259,6 +1261,11 @@ async function syncYaml() {
 async function load() {
   const result = await call("editor");
   ++yamlRequest; revision = result.revision; documentData = result.layout; yaml.value = result.yaml;
+  const [width,height] = result.layout_size ?? [16,9];
+  if (width > 0 && height > 0) {
+    board.style.aspectRatio = width + " / " + height;
+    board.style.setProperty("--layout-ratio", width / height);
+  }
   undo = []; redo = []; refreshPages(); selectFirstWidget(); draw(); get("main").hidden = false;
 }
 pages.onchange = () => { selectFirstWidget(); draw(); };

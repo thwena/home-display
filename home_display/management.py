@@ -410,9 +410,12 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             if display.locked or display.sleeping:
                 raise HTTPException(423, "Display locked")
             document = config_path.read_bytes()
-            parse(document, allow_legacy_ids=True)
+            config = parse(document, allow_legacy_ids=True)
+            controller = bridge.output
+            layout_size = (controller.layout_size() if controller and controller.current
+                           else config.output.oriented_size)
             return {"layout": yaml.safe_load(document), "yaml": document.decode(),
-                    "revision": sha256(document).hexdigest()}
+                    "revision": sha256(document).hexdigest(), "layout_size": layout_size}
 
         response.headers["Cache-Control"] = "no-store"
         return await bridge.call(read)
@@ -530,6 +533,8 @@ PAGE = """<!doctype html>
 <option value="displaylink">DisplayLink</option><option value="ndi">NDI</option></select></label>
 <label>Screen or NDI sender name <input name="target" list="screens" maxlength="120"></label>
 <datalist id="screens"></datalist>
+<label>Orientation <select name="orientation"><option value="auto">Automatic</option>
+<option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
 <label>Width <input name="width" type="number" min="320" max="3840" value="1280"></label>
 <label>Height <input name="height" type="number" min="200" max="2160" value="720"></label>
 <label>FPS <input name="fps" type="number" min="1" max="30" value="15"></label>
