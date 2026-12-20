@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .config import atomic_write, load, save
 from .modules import LEGACY_WEB_MODULES, MODULES, status
-from .outputs import Output, prepare_environment
+from .outputs import ORIENTATIONS, Output, prepare_environment
 
 
 def resolution(value):
@@ -75,6 +75,7 @@ def main(argv=None):
     outputs.add_argument("--target", default="")
     outputs.add_argument("--size", type=resolution, default=(1280, 720))
     outputs.add_argument("--fps", type=int, default=15)
+    outputs.add_argument("--orientation", choices=ORIENTATIONS, default="auto")
     outputs.add_argument("--preserve-settings", action="store_true")
     opts = parser.parse_args(argv)
     try:
@@ -136,7 +137,7 @@ def execute(opts):
         from dataclasses import asdict
         from .auth import private_directory
         path = private_directory(opts.state_dir) / "output.json"
-        output = Output(opts.kind, opts.target, *opts.size, opts.fps)
+        output = Output(opts.kind, opts.target, *opts.size, opts.fps, orientation=opts.orientation)
         if opts.preserve_settings:
             saved = Output(**json.loads(path.read_text())) if path.exists() else None
             configured = load(opts.config).output if opts.config else None

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from .outputs import Output, OutputController
+from .outputs import Output, OutputController, needs_rotation
 from .metrics import Metrics
 from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action
@@ -28,6 +28,7 @@ class Canvas(QWidget):
         self.registry = registry
         self.video = video
         self.gap = gap
+        self.orientation = "auto"
         self.metrics = Metrics()
         self.painter = None
         self.now = monotonic()
@@ -47,22 +48,30 @@ class Canvas(QWidget):
             self.video.tick(wanted, self.now)
         self.update()
 
+    def layout_size(self):
+        width, height = self.width(), self.height()
+        return (height, width) if needs_rotation(self.orientation, width, height) else (width, height)
+
     def paintEvent(self, _event):
         painter = QPainter(self)
         self.painter = painter
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.fillRect(self.rect(), QColor("#000000" if self.display.sleeping else BACKGROUND))
         try:
+            layout_width, layout_height = self.layout_size()
+            if needs_rotation(self.orientation, self.width(), self.height()):
+                painter.translate(self.width(), 0)
+                painter.rotate(90)
             diagnostics = self.display.status()["diagnostics"] and self.registry.allows("diagnostics", False)
             for tile in self.display.visible(self.registry):
                 if diagnostics and tile.global_overlay:
-                    self.diagnostics(QRectF(16, 16, min(770, self.width() - 32), 115))
+                    self.diagnostics(QRectF(16, 16, min(770, layout_width - 32), 115))
                     diagnostics = False
                 x, y, width, height = tile.rect
-                gap_x = min(self.gap, width * self.width() / 4)
-                gap_y = min(self.gap, height * self.height() / 4)
-                rect = QRectF(x * self.width() + gap_x, y * self.height() + gap_y,
-                              width * self.width() - 2 * gap_x, height * self.height() - 2 * gap_y)
+                gap_x = min(self.gap, width * layout_width / 4)
+                gap_y = min(self.gap, height * layout_height / 4)
+                rect = QRectF(x * layout_width + gap_x, y * layout_height + gap_y,
+                              width * layout_width - 2 * gap_x, height * layout_height - 2 * gap_y)
                 painter.save()
                 try:
                     painter.setClipRect(rect)
@@ -74,7 +83,7 @@ class Canvas(QWidget):
                 finally:
                     painter.restore()
             if diagnostics:
-                self.diagnostics(QRectF(16, 16, min(770, self.width() - 32), 115))
+                self.diagnostics(QRectF(16, 16, min(770, layout_width - 32), 115))
         finally:
             self.painter = None
             painter.end()

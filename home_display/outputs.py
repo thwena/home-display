@@ -4,6 +4,15 @@ import os
 from subprocess import DEVNULL, SubprocessError, run
 
 
+ORIENTATIONS = ("auto", "landscape", "portrait")
+
+
+def needs_rotation(orientation, width, height):
+    return (orientation == "portrait" and width > height) or (
+        orientation == "landscape" and height > width
+    )
+
+
 @dataclass(frozen=True)
 class Output:
     kind: str = "hdmi"
@@ -11,15 +20,24 @@ class Output:
     width: int = 1280
     height: int = 720
     fps: int = 15
+    orientation: str = "auto"
 
     def __post_init__(self):
         if self.kind not in {"hdmi", "displaylink", "ndi"}:
             raise ValueError("Unknown display output")
         if not isinstance(self.target, str) or len(self.target) > 120 or any(ord(c) < 32 for c in self.target):
             raise ValueError("Invalid output target")
+        if self.orientation not in ORIENTATIONS:
+            raise ValueError("Invalid display orientation")
         for value, low, high in ((self.width, 320, 3840), (self.height, 200, 2160), (self.fps, 1, 30)):
             if type(value) is not int or not low <= value <= high:
                 raise ValueError("Invalid output dimensions or frame rate")
+
+    @property
+    def oriented_size(self):
+        if needs_rotation(self.orientation, self.width, self.height):
+            return self.height, self.width
+        return self.width, self.height
 
 
 class NdiSender:
@@ -38,8 +56,9 @@ class NdiSender:
         self.gst = Gst
         self.source = self.pipeline.get_by_name("source")
         self.pipeline.get_by_name("output").set_property("ndi-name", output.target or "Home Display")
+        width, height = output.oriented_size
         self.source.set_property("caps", Gst.Caps.from_string(
-            f"video/x-raw,format=RGBA,width={output.width},height={output.height},framerate={output.fps}/1"
+            f"video/x-raw,format=RGBA,width={width},height={height},framerate={output.fps}/1"
         ))
 
     def start(self):
@@ -84,11 +103,12 @@ class OutputController:
         platform = QGuiApplication.platformName()
         sender = None
         screen = None
+        width, height = output.oriented_size
         if output.kind == "ndi":
             sender = NdiSender(output)
             try:
                 sender.start()
-                sender.send(bytes(output.width * output.height * 4), output.fps)
+                sender.send(bytes(width * height * 4), output.fps)
                 sender.check()
             except Exception:
                 sender.stop()
@@ -104,19 +124,20 @@ class OutputController:
         self.close()
         self.current, self.sender, self.error = output, sender, None
         self.previous = previous
+        self.window.canvas.orientation = output.orientation
         if sender:
             self.window.controls_widget.hide()
-            self.window.resize(output.width, output.height)
+            self.window.resize(width, height)
             if platform in {"offscreen", "minimal"}:
                 self.window.showNormal()
             else:
                 self.window.hide()
-            self.window.canvas.resize(output.width, output.height)
+            self.window.canvas.resize(width, height)
             self.timer.start(round(1000 / output.fps))
         else:
             if self.window.demo or self.window.display.privacy or self.window.control_pages:
                 self.window.controls_widget.show()
-            self.window.resize(output.width, output.height)
+            self.window.resize(width, height)
             if screen:
                 self.window.winId()
                 self.window.windowHandle().setScreen(screen)
@@ -160,10 +181,11 @@ class OutputController:
     def publish(self):
         from PySide6.QtGui import QImage
         output = self.current
+        width, height = output.oriented_size
         try:
-            image = QImage(output.width, output.height, QImage.Format.Format_RGBA8888)
+            image = QImage(width, height, QImage.Format.Format_RGBA8888)
             image.fill(0xff000000)
-            self.window.canvas.resize(output.width, output.height)
+            self.window.canvas.resize(width, height)
             self.window.canvas.render(image)
             self.sender.send(bytes(image.constBits()), output.fps)
         except (RuntimeError, ValueError) as exc:
@@ -190,6 +212,11 @@ class OutputController:
         if self.sender:
             self.sender.stop()
             self.sender = None
+
+    def layout_size(self):
+        if self.sender:
+            return self.current.oriented_size
+        return self.window.canvas.layout_size()
 
     def status(self):
         from PySide6.QtGui import QGuiApplication

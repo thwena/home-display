@@ -451,6 +451,20 @@ include `entity_status`. Issue a dedicated token with
 This token only works at `/v1/entity-status`. Home Display only accepts entity
 IDs assigned to widgets and shows `unavailable` after 60 seconds without updates.
 
+## Display orientation and editor grid
+
+In **Display output**, set **Orientation** to Automatic, Landscape, or Portrait
+and apply the output. The equivalent YAML key is `output.orientation`, and the
+local `output` command accepts `--orientation`. Automatic follows the current
+screen shape or configured NDI dimensions. For physical outputs, Home Display
+rotates its rendered content by 90° clockwise when the requested shape differs
+from the screen. NDI publishes frames in the requested shape. Reload the layout
+editor to preview the active output aspect ratio.
+
+The **Grid snap** dropdown applies to dragging and resizing. Choose Off, 0.25%,
+0.5%, 1%, 2.5%, 5%, or 10%. Each increment is a percentage of the display width
+or height. The numeric geometry fields also accept exact normalized coordinates.
+
 ## Display standby and auto-lock
 
 Assign **Disable display** to a Stream Deck key, or send a control-authorized
