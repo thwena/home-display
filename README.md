@@ -451,6 +451,27 @@ include `entity_status`. Issue a dedicated token with
 This token only works at `/v1/entity-status`. Home Display only accepts entity
 IDs assigned to widgets and shows `unavailable` after 60 seconds without updates.
 
+## Display standby and auto-lock
+
+Assign **Disable display** to a Stream Deck key, or send a control-authorized
+`POST /v1/actions` with `{"action":"display.disable"}`. The first Stream Deck
+key becomes **Enable display** while the output is disabled. An API client can
+wake it with `{"action":"display.enable"}` on the same endpoint. These actions
+also work in action sequences and countdown expiry actions.
+
+Set **Lock after display disable (seconds)** in the layout editor, or set
+`sleep_lock_seconds` at the top level of the layout YAML. The default is 300
+seconds. Use 0 to lock immediately when privacy is enabled. Waking before the
+delay preserves the existing lock state. Waking after it requires the local PIN
+when the display has one configured. Existing `blank` and `restore` actions
+retain their immediate-lock behavior.
+
+On Wayland, install `wlopm` and use a compositor that exposes
+`zwlr_output_power_manager_v1`, such as Labwc. On X11, the kiosk uses `xset` and requires DPMS
+support. Unsupported monitor control falls back to a black output and reports
+the reason in `output.power_error` in the status response. NDI sends black
+frames while disabled.
+
 ## Optional Labwc kiosk
 
 Cage is the default for standalone console installs. To select Labwc, run:

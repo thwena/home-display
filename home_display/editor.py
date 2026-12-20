@@ -63,7 +63,9 @@ select,input{max-width:100%}
 <label>Grid snap <select id="grid-snap">
 <option value="0">Off</option><option value="0.01">1%</option>
 <option value="0.025">2.5%</option><option value="0.05" selected>5%</option><option value="0.1">10%</option>
-</select></label></div>
+</select></label>
+<label>Lock after display disable (seconds) <input id="sleep-lock-seconds" type="number" min="0" max="86400" step="1" required></label>
+</div>
 <div id="board" aria-label="Layout geometry preview"></div>
 <div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
 <button id="rename-widget">Rename label</button><button id="change-id">Change ID</button><button id="copy-widget">Duplicate widget</button>
@@ -650,6 +652,7 @@ const deckModels = __DECK_MODELS__;
 let deckPage = "main", deckKey = 0;
 const deckActions = {
   select:"Show layout", page:"Open button page", auto:"Auto", pin:"Pin layout",
+  "display.disable":"Disable display", "display.enable":"Enable display",
   lock:"Lock", diagnostics:"Diagnostics", fullscreen:"Fullscreen", blank:"Blank", restore:"Restore",
   "countdown.start":"Start countdown", "countdown.pause":"Pause countdown",
   "countdown.resume":"Resume countdown", "countdown.stop":"Stop countdown",
@@ -660,7 +663,7 @@ const deckActions = {
 function deckTargets(action) {
   if (action === "select") return Object.keys(documentData.pages).filter(name => name !== documentData.lock_page);
   if (action === "page") return Object.keys(documentData.controls || {});
-  if (action.includes(".")) {
+  if (/^(camera|countdown|announcement)[.]/.test(action)) {
     const kind = {camera:"camera",countdown:"countdown",announcement:"text"}[action.split(".")[0]];
     return [...new Set(allTiles().filter(tile => tile.kind === kind).map(tile => tile.id))];
   }
@@ -728,14 +731,14 @@ function renderExpiryActions(fields, tile, settings) {
   }
   function targets(action) {
     if (action === "select") return deckTargets(action);
-    if (!action.includes(".")) return null;
+    if (!/^(announcement|countdown)[.]/.test(action)) return null;
     const kind = action.startsWith("countdown.") ? "countdown" : "text";
     return Object.entries(documentData.pages).filter(([name]) => name !== documentData.lock_page)
       .flatMap(([, widgets]) => widgets.filter(widget => widget.kind === kind
         && (action !== "countdown.start" || widget.settings?.duration > 0)).map(widget => widget.id));
   }
   const actions = Object.entries({...deckActions,wait:"Wait"}).filter(([action]) =>
-    (["select","auto","lock","wait"].includes(action) || /^(announcement|countdown)[.]/.test(action))
+    (["select","auto","lock","wait"].includes(action) || /^(announcement|countdown|display)[.]/.test(action))
       && targets(action)?.length !== 0);
   for (const [index, step] of steps.entries()) {
     const row = document.createElement("fieldset");
@@ -1203,7 +1206,13 @@ get("#camera-delete").onclick = () => {
   cameraSource = "";
   draw(); syncYaml();
 };
+const sleepLockSeconds = get("#sleep-lock-seconds");
+sleepLockSeconds.onchange = () => {
+  if (!sleepLockSeconds.reportValidity()) return;
+  checkpoint(); documentData.sleep_lock_seconds = sleepLockSeconds.valueAsNumber; draw(); syncYaml();
+};
 function draw() {
+  sleepLockSeconds.value = documentData.sleep_lock_seconds ?? 300;
   toolbar(); render(); renderGeometry(); renderClockSettings(); renderDeck();
   if (activeView === "cameras") renderCameras();
 }

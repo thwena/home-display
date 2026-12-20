@@ -46,6 +46,43 @@ class SimulationTest(unittest.TestCase):
         self.assertEqual(display.status()["layout"], "clock")
         self.assertIsNone(display.status()["trigger"])
 
+    def test_display_disable_locks_after_delay_and_wake_preserves_lock(self):
+        display = self.display
+        display.sleep_lock_seconds = 10
+        display.unlock_local(lambda: True)
+        power = []
+        display.on_display_power = power.append
+
+        display.disable_display()
+        self.assertEqual(display.visible(self.registry), ())
+        self.now = 9
+        display.enable_display()
+        self.assertFalse(display.locked)
+        self.assertFalse(display.sleeping)
+
+        display.disable_display()
+        self.now = 18
+        display.disable_display()
+        self.assertFalse(display.locked)
+        self.now = 19
+        display.tick_content()
+        self.assertTrue(display.locked)
+        self.assertTrue(display.sleeping)
+        display.enable_display()
+        self.assertFalse(display.sleeping)
+        self.assertTrue(display.locked)
+        self.assertEqual(power, [False, True, False, False, True])
+
+    def test_wake_checks_elapsed_disable_time_before_revealing_content(self):
+        display = self.display
+        display.sleep_lock_seconds = 5
+        display.unlock_local(lambda: True)
+        display.disable_display()
+        self.now = 5
+        display.enable_display()
+        self.assertTrue(display.locked)
+        self.assertEqual(display.visible(self.registry)[0].kind, "clock")
+
     def test_frozen_delivery_differs_from_identical_frames(self):
         video = self.video
         video.feeds["cam1"].receive(b"still", 0)

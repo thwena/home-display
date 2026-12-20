@@ -1,8 +1,11 @@
 """Display state, view arbitration and the shared privacy gate."""
 from dataclasses import dataclass, field
 from time import monotonic
+from typing import Callable
 
 from .modules.content import Content
+
+DEFAULT_SLEEP_LOCK_SECONDS = 300
 
 PRIORITY = {"event": 0, "manual": 1, "pinned": 2, "emergency": 3}
 
@@ -60,6 +63,9 @@ class Display:
     entity_states: dict = field(default_factory=dict, init=False)
     web_editor: bool = True
     control_api: bool = True
+    sleep_lock_seconds: int = DEFAULT_SLEEP_LOCK_SECONDS
+    disabled_since: float | None = field(default=None, init=False)
+    on_display_power: Callable[[bool], None] | None = field(default=None, init=False, repr=False)
 
     def entity_ids(self):
         if "entity_status" not in self.enabled:
@@ -114,9 +120,33 @@ class Display:
         for callback in self._lock_callbacks:
             callback()
 
+    def disable_display(self):
+        if self.disabled_since is None:
+            self.disabled_since = self.clock()
+        self.sleeping = True
+        self.check_sleep_lock()
+        if self.on_display_power:
+            self.on_display_power(False)
+
+    def enable_display(self):
+        self.check_sleep_lock()
+        self.disabled_since = None
+        self.sleeping = False
+        if self.on_display_power:
+            self.on_display_power(True)
+
+    def check_sleep_lock(self):
+        if (self.disabled_since is not None and self.privacy and not self.locked
+                and self.clock() - self.disabled_since >= self.sleep_lock_seconds):
+            self.lock()
+
+    def blank(self):
+        self.sleeping = True
+        self.lock()
+
     def wake(self):
         self.lock()
-        self.sleeping = False
+        self.enable_display()
 
     def unlock_local(self, verify):
         if not self.sleeping and verify():
@@ -178,6 +208,7 @@ class Display:
         self._countdown_view_orders[target] = self._order
 
     def tick_content(self):
+        self.check_sleep_lock()
         self.content.tick(self.return_from_countdown, self.finish_countdown)
         for key in tuple(self.pending_sequences):
             if key in self.pending_sequences:

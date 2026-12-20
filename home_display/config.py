@@ -6,8 +6,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-from .capabilities import EXPIRY_ACTIONS
-from .model import Display, Tile
+from .capabilities import DISPLAY_ACTIONS, EXPIRY_ACTIONS
+from .model import DEFAULT_SLEEP_LOCK_SECONDS, Display, Tile
 from .modules import DECK_MODELS, LEGACY_WEB_MODULES, MODULES
 from .modules.clock import validate as validate_appearance
 from .modules.content import duration
@@ -274,10 +274,10 @@ def parse(document, *, allow_legacy_ids=False):
                 duration(button["duration"])
             if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
                     or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
-                                   "restore", *widget_actions}
+                                   "restore", *DISPLAY_ACTIONS, *widget_actions}
                     or action == "select" and button.get("target") not in pages
                     or action == "page" and button.get("target") not in controls
-                    or "." in action and not any(
+                    or action in widget_actions and not any(
                         tile.id == button.get("target")
                         and tile.kind == widget_actions.get(action)
                         for tiles in pages.values() for tile in tiles
@@ -285,10 +285,13 @@ def parse(document, *, allow_legacy_ids=False):
                 raise LayoutValidationError(f"{control} has an invalid action, label, or target.")
         if controls and "main" not in controls:
             raise LayoutValidationError("Control pages require a main page")
+        sleep_lock_seconds = raw.get("sleep_lock_seconds", DEFAULT_SLEEP_LOCK_SECONDS)
+        if type(sleep_lock_seconds) is not int or not 0 <= sleep_lock_seconds <= 86400:
+            raise LayoutValidationError("Lock after display disable must be 0 to 86400 seconds")
         output = Output(**raw.get("output", {}))
         return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
                               deck_dials=deck_dials, web_editor="web_editor" in enabled,
-                              control_api="control_api" in enabled),
+                              control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds),
                       sources, disabled, gap, delay, controls, output)
     except LayoutValidationError:
         raise
