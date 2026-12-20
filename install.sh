@@ -2,26 +2,49 @@
 # Install a reviewed Home Display checkout on a dedicated Debian-based host.
 set -eu
 
-if [ "$(id -u)" -ne 0 ]; then
-    echo "Run with sudo: ./install.sh hdmi|displaylink|ndi [config.yaml]" >&2
+usage() {
+    echo "Usage: sudo ./install.sh hdmi|displaylink|ndi [config.yaml] [--compositor cage|labwc]" >&2
     exit 2
-fi
+}
+
+[ "$(id -u)" -eq 0 ] || usage
 case "${1:-}" in
     hdmi|displaylink|ndi) output=$1 ;;
-    *) echo "Select hdmi, displaylink or ndi." >&2; exit 2 ;;
+    *) usage ;;
 esac
+shift
+compositor=cage
+layout=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --compositor)
+            [ "$#" -ge 2 ] || usage
+            case "$2" in cage|labwc) compositor=$2 ;; *) usage ;; esac
+            shift 2
+            ;;
+        --*) usage ;;
+        *)
+            [ -z "$layout" ] || usage
+            case "$1" in /*) layout=$1 ;; *) layout=$PWD/$1 ;; esac
+            shift
+            ;;
+    esac
+done
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$root"
 config=/var/lib/home-display/display.yaml
-input=${2:-$root/examples/clock-only.yaml}
+input=${layout:-$root/examples/clock-only.yaml}
 if [ -f "$config" ]; then
     input=$config
 fi
 if [ ! -f "$input" ]; then
-    if [ "$input" != "$config" ]; then
-        echo "Config file does not exist: $input" >&2
-        exit 2
-    fi
+    echo "Config file does not exist: $input" >&2
+    exit 2
+fi
+if [ "$output" != ndi ] && [ "$compositor" = labwc ] &&
+   [ -e /etc/home-display/labwc ] && [ ! -r /etc/home-display/labwc/rc.xml ]; then
+    echo "The custom Labwc profile needs a readable /etc/home-display/labwc/rc.xml." >&2
+    exit 2
 fi
 
 apt-get update
@@ -42,7 +65,7 @@ if [ "$output" = ndi ]; then
         exit 2
     fi
 else
-    apt-get install -y --no-install-recommends cage libpam-systemd qt6-wayland
+    apt-get install -y --no-install-recommends "$compositor" libpam-systemd qt6-wayland
     DEBIAN_FRONTEND=noninteractive apt-get install -y greetd
 fi
 
@@ -56,7 +79,8 @@ fi
 # Stage each source tree separately, then switch the current release symlink.
 archive=$(mktemp)
 stage=
-trap 'rm -f "$archive"; if [ -n "$stage" ]; then rm -rf "$stage"; fi' EXIT
+greetd_config=
+trap 'rm -f "$archive" ${greetd_config:+"$greetd_config"}; if [ -n "$stage" ]; then rm -rf "$stage"; fi' EXIT
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner     --exclude=__pycache__ -cf "$archive" home_display packaging
 release="/opt/home-display/releases/$(sha256sum "$archive" | cut -d ' ' -f 1)"
 if [ ! -d "$release" ]; then
@@ -87,7 +111,9 @@ else
     if [ ! -e /etc/home-display/greetd-managed ] && [ -e /etc/greetd/config.toml ]; then
         cp -p /etc/greetd/config.toml /etc/greetd/config.toml.before-home-display
     fi
-    install -m 0644 packaging/greetd.toml /etc/greetd/config.toml
+    greetd_config=$(mktemp)
+    sed "s/@COMPOSITOR@/$compositor/g" packaging/greetd.toml > "$greetd_config"
+    install -m 0644 "$greetd_config" /etc/greetd/config.toml
     touch /etc/home-display/greetd-managed
     systemctl enable greetd.service
     systemctl restart greetd.service

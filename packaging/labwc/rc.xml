@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <!-- Explicit bindings prevent Labwc from loading terminal and menu defaults. -->
+  <keyboard>
+    <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+  </keyboard>
+  <mouse>
+    <context name="Client">
+      <mousebind button="Left" action="Press"><action name="Focus" /></mousebind>
+    </context>
+  </mouse>
+</labwc_config>

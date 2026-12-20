@@ -3,5 +3,5 @@ vt = 7
 switch = true
 
 [default_session]
-command = "/usr/bin/cage -s -- /opt/home-display/current/packaging/run-display"
+command = "/bin/sh /opt/home-display/current/packaging/kiosk-session @COMPOSITOR@ /opt/home-display/current/packaging/run-display"
 user = "home-display"

@@ -443,3 +443,71 @@ include `entity_status`. Issue a dedicated token with
 `home-display --state-dir PATH issue-token ha-states --scope entity_status`.
 This token only works at `/v1/entity-status`. Home Display only accepts entity
 IDs assigned to widgets and shows `unavailable` after 60 seconds without updates.
+
+## Optional Labwc kiosk
+
+Cage is the default for standalone console installs. To select Labwc, run:
+
+```sh
+sudo ./install.sh hdmi examples/clock-only.yaml --compositor labwc
+```
+
+Run the installer again with `--compositor cage` to switch back. Use the same
+output kind when only changing the compositor. The installer keeps the saved
+layout, credentials, PIN, tokens and output target. It starts just one kiosk
+session via greetd. Previously installed compositor packages are left in place
+so other sessions and rollback can still use them. Headless NDI installs use
+neither compositor. The same packages are available on Debian 13 ARM64 and
+x86-64.
+
+Home Display runs fullscreen with its existing blank-cursor handling. Use the
+display's existing HDMI or DisplayLink output target to select a monitor, for
+example:
+
+```yaml
+output:
+  kind: hdmi
+  target: HDMI-A-2
+```
+
+For an installed system with a saved output override, choose the monitor in
+the management output settings or update the override with the `output` CLI.
+Use the connector name the running session reports. The layout still targets
+one physical monitor. Labwc can host other native Wayland windows in the same
+session, including on another monitor. The bundled profile starts only Home
+Display and provides Alt+Tab for switching between deliberately launched
+windows. It has no terminal shortcut or desktop menu.
+
+To add a companion app, copy the bundled `packaging/labwc` directory to
+`/etc/home-display/labwc` as root and add the app to its `autostart` script.
+For example, with an already installed native Wayland app:
+
+```sh
+#!/bin/sh
+/usr/local/bin/companion-app &
+```
+
+To place a companion on another output, add a Labwc window rule matching its
+Wayland app ID. Put `MoveToOutput` before any fullscreen action:
+
+```xml
+<windowRules>
+  <windowRule identifier="org.example.Companion">
+    <action name="MoveToOutput" output="HDMI-A-1" />
+    <action name="ToggleFullscreen" />
+  </windowRule>
+</windowRules>
+```
+
+Leave the profile root-owned and readable by the kiosk account. Keep the
+explicit key and mouse bindings if you want to avoid Labwc's default desktop
+shortcuts. The installer preserves the custom profile during switches. Apps
+in this session share a Linux account, and the session ends when the Home
+Display client exits. Console login and SSH remain available for maintenance.
+
+If the kiosk comes up blank, check `journalctl -u greetd -b`, confirm the
+selected compositor package is installed, and check that the configured
+monitor exists in the active Wayland session. If you use a custom profile,
+check its XML and file permissions, then restart greetd over SSH. The physical
+monitor assignment, cursor visibility, USB Stream Deck, and appliance reboot
+should be checked on the target hardware.
