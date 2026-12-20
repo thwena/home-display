@@ -1,0 +1,40 @@
+#!/bin/sh
+# Start one compositor and tie the session lifetime to the display client.
+set -eu
+
+compositor=${1:-}
+client=${2:-}
+[ "$#" -eq 2 ] && [ -x "$client" ] || {
+    echo "Usage: kiosk-session cage|labwc /absolute/path/to/client" >&2
+    exit 2
+}
+
+# The client path is passed to Labwc's startup command parser.
+case "$client" in
+    /*) ;;
+    *) echo "The kiosk client needs an absolute path." >&2; exit 2 ;;
+esac
+case "$client" in
+    *[!a-zA-Z0-9_./-]*) echo "Unsupported character in kiosk client path." >&2; exit 2 ;;
+esac
+
+case "$compositor" in
+    cage)
+        exec /usr/bin/cage -s -- "$client"
+        ;;
+    labwc)
+        profile=$(CDPATH='' cd -- "$(dirname -- "$0")/labwc" && pwd)
+        if [ -e /etc/home-display/labwc ]; then
+            profile=/etc/home-display/labwc
+        fi
+        if [ ! -r "$profile/rc.xml" ]; then
+            echo "Cannot read Labwc configuration: $profile/rc.xml" >&2
+            exit 2
+        fi
+        exec /usr/bin/labwc --config-dir "$profile" --session "$client"
+        ;;
+    *)
+        echo "Unknown kiosk compositor: $compositor" >&2
+        exit 2
+        ;;
+esac
