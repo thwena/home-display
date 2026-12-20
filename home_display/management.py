@@ -535,8 +535,18 @@ PAGE = """<!doctype html>
 <datalist id="screens"></datalist>
 <label>Orientation <select name="orientation"><option value="auto">Automatic</option>
 <option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
-<label>Width <input name="width" type="number" min="320" max="3840" value="1280"></label>
-<label>Height <input name="height" type="number" min="200" max="2160" value="720"></label>
+<label>Resolution <select id="resolution">
+<option value="854x480">480p (854 × 480)</option>
+<option value="1280x720" selected>720p (1280 × 720)</option>
+<option value="1920x1080">1080p (1920 × 1080)</option>
+<option value="2560x1440">1440p (2560 × 1440)</option>
+<option value="3840x2160">4K UHD (3840 × 2160)</option>
+<option value="custom">Custom</option>
+</select></label>
+<span id="custom-resolution" hidden>
+<label>Width <input name="width" type="number" min="320" max="3840" value="1280" required disabled></label>
+<label>Height <input name="height" type="number" min="200" max="2160" value="720" required disabled></label>
+</span>
 <label>FPS <input name="fps" type="number" min="1" max="30" value="15"></label>
 <button>Apply output</button></form>
 <pre id="status" aria-live="polite"></pre>
@@ -545,6 +555,15 @@ const form = document.querySelector("#login"), controls = document.querySelector
 const status = document.querySelector("#status"), layout = document.querySelector("#layout");
 let csrf, outputReady = false, controlEnabled = false;
 const outputForm = document.querySelector("#output");
+const resolution = document.querySelector("#resolution");
+const customResolution = document.querySelector("#custom-resolution");
+function updateResolutionFields() {
+  const custom = resolution.value === "custom";
+  customResolution.hidden = !custom;
+  outputForm.elements.width.disabled = !custom;
+  outputForm.elements.height.disabled = !custom;
+}
+resolution.onchange = updateResolutionFields;
 async function call(path, body) {
   const res = await fetch("/v1/" + path, body === undefined ? {} : {
     method: "POST", headers: {"Content-Type":"application/json", "X-CSRF-Token":csrf || ""},
@@ -563,7 +582,11 @@ async function refresh() {
     if (data.output) {
       document.querySelector("#screens").replaceChildren(...data.output.screens.map(name => new Option(name)));
       if (!outputReady && data.output.active) {
-        for (const [key, value] of Object.entries(data.output.active)) outputForm.elements[key].value = value;
+        const active = data.output.active;
+        for (const [key, value] of Object.entries(active)) outputForm.elements[key].value = value;
+        const savedSize = active.width + "x" + active.height;
+        resolution.value = [...resolution.options].some(option => option.value === savedSize) ? savedSize : "custom";
+        updateResolutionFields();
         outputReady = true;
       }
     }
@@ -595,6 +618,7 @@ controls.onclick = async event => {
 outputForm.onsubmit = async event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(outputForm));
+  if (resolution.value !== "custom") [data.width, data.height] = resolution.value.split("x");
   for (const key of ["width", "height", "fps"]) data[key] = Number(data[key]);
   try { await call("output", data); await refresh(); }
   catch (error) { status.textContent = error.message; }
