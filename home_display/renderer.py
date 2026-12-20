@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 from .outputs import Output, OutputController
 from .metrics import Metrics
 from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
-from .capabilities import apply_content
+from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action
 from .widgets import ENTITY_ICONS
 
 BACKGROUND = "#10141c"
@@ -475,7 +475,9 @@ class Window(QWidget):
             if button:
                 button.hide()
                 button.deleteLater()
-        if self.display.locked:
+        if self.display.sleeping:
+            actions = [("Enable display", self.display.enable_display)]
+        elif self.display.locked:
             actions = [("Unlock demo", self.unlock)] if self.demo else []
         elif self.control_pages:
             actions = [(spec["label"], lambda spec=spec: self.run_key(spec))
@@ -495,7 +497,9 @@ class Window(QWidget):
         self.actions = actions
         physical_deck = self.display.deck_model is not None and "streamdeck" in self.display.enabled
         show_controls = self.demo or (
-            not self.display.locked and not physical_deck and (self.display.privacy or bool(self.control_pages))
+            not physical_deck and (self.display.sleeping or (
+                not self.display.locked and (self.display.privacy or bool(self.control_pages))
+            ))
         )
         self.controls_widget.setVisible(show_controls)
         if not show_controls:
@@ -521,7 +525,7 @@ class Window(QWidget):
 
         def advance():
             for step in steps:
-                if self.display.locked or self.display.sleeping:
+                if self.display.locked or (self.display.sleeping and step["action"] not in {"wait", "display.enable"}):
                     return
                 if step["action"] != "wait":
                     self.control(step)
@@ -551,8 +555,9 @@ class Window(QWidget):
             self.control_page = spec["target"]
             self.refresh()
         elif action == "blank":
-            self.display.sleeping = True
-            self.display.lock()
+            self.display.blank()
+        elif action in DISPLAY_ACTIONS:
+            apply_display_action(self.display, action)
         elif "." in action:
             try:
                 apply_content(self.display, action, spec["target"], spec.get("seconds"),
@@ -667,9 +672,20 @@ def run(display, registry, video, options, gap=8, verify=None, bridge=None, cont
             raise
     if bridge:
         bridge.output = controller
+
+    def display_power(enabled):
+        if not enabled:
+            video.clear()
+        window.refresh()
+        window.canvas.repaint()
+        controller.set_power(enabled)
+
+    display.on_display_power = display_power
     try:
         return app.exec()
     finally:
+        if display.disabled_since is not None:
+            controller.set_power(True)
         controller.close()
         display.lock()
         if detach_deck is not None:

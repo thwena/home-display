@@ -67,6 +67,9 @@ if [ "$output" = ndi ]; then
 else
     apt-get install -y --no-install-recommends "$compositor" libpam-systemd qt6-wayland
     DEBIAN_FRONTEND=noninteractive apt-get install -y greetd
+    if apt-cache show wlopm >/dev/null 2>&1; then
+        apt-get install -y --no-install-recommends wlopm
+    fi
 fi
 
 getent passwd home-display >/dev/null || useradd --create-home --shell /bin/sh home-display

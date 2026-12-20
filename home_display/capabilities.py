@@ -2,12 +2,13 @@
 from .modules import MODULES
 
 
-EXPIRY_ACTIONS = frozenset({"select", "auto", "lock", "wait", *MODULES["announcements"].actions,
+DISPLAY_ACTIONS = ("display.enable", "display.disable")
+EXPIRY_ACTIONS = frozenset({"select", "auto", "lock", "wait", *DISPLAY_ACTIONS, *MODULES["announcements"].actions,
                             *MODULES["countdown"].actions})
 
 
 def capabilities(display):
-    actions = ["select", "pin", "auto", "blank", "restore"]
+    actions = ["select", "pin", "auto", "blank", "restore", *DISPLAY_ACTIONS]
     if display.privacy:
         actions.append("lock")
     if not display.enabled or "diagnostics" in display.enabled:
@@ -49,6 +50,13 @@ def apply_content(display, action, target, seconds, text, expires, *, fallback_t
         display.track_countdown_view(target)
 
 
+def apply_display_action(display, action):
+    if action == "display.disable":
+        display.disable_display()
+    else:
+        display.enable_display()
+
+
 def apply_expiry_action(display, step):
     action = step["action"]
     if action == "select":
@@ -58,6 +66,8 @@ def apply_expiry_action(display, step):
         display.resume()
     elif action == "lock":
         display.lock()
+    elif action in DISPLAY_ACTIONS:
+        apply_display_action(display, action)
     elif action.startswith("announcement."):
         apply_content(display, action, step["target"], None, step.get("text"), step.get("expires"),
                       fallback_text="Countdown complete")

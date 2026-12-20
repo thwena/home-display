@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSoc
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from .capabilities import apply_content, capabilities
+from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, capabilities
 from .config import atomic_write
 from .modules import status as module_status
 from .modules.content import duration as valid_duration
@@ -227,11 +227,12 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         require_control_api()
         if body.action not in capabilities(display)["actions"]:
             raise HTTPException(403, "Action unavailable")
-        if "." in body.action:
+        if body.action in DISPLAY_ACTIONS:
+            apply_display_action(display, body.action)
+        elif "." in body.action:
             apply_content(display, body.action, body.target, body.seconds, body.text, body.expires)
         elif body.action == "blank":
-            display.sleeping = True
-            display.lock()
+            display.blank()
         elif body.action == "restore":
             display.wake()
         elif body.action == "lock":
@@ -352,6 +353,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             controller = bridge.output
             if controller is None:
                 raise HTTPException(503, "Output unavailable")
+            if display.sleeping or controller.wayland_power_target:
+                raise HTTPException(409, "Enable the display before changing output")
             previous = controller.current
             if display.privacy:
                 display.lock()

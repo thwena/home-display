@@ -1,6 +1,7 @@
 """Selectable presentation backends. Qt paints the same canvas for each."""
 from dataclasses import asdict, dataclass
 import os
+from subprocess import DEVNULL, SubprocessError, run
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,8 @@ class OutputController:
         self.sender = None
         self.previous = None
         self.error = None
+        self.power_error = None
+        self.wayland_power_target = None
         self.timer = QTimer(window)
         self.timer.timeout.connect(self.publish)
         window.display.on_lock(self.flush)
@@ -123,6 +126,37 @@ class OutputController:
             else:
                 self.window.show()
 
+    def set_power(self, enabled):
+        from PySide6.QtGui import QGuiApplication
+
+        if self.current is None or self.current.kind == "ndi":
+            return
+        platform = QGuiApplication.platformName()
+        if platform.startswith("wayland"):
+            screen = self.window.screen()
+            target = self.wayland_power_target or self.current.target or (screen.name() if screen else "")
+            if not target:
+                self.power_error = "The Wayland output has no name"
+                return
+            command = ["wlopm", "--on" if enabled else "--off", target]
+            if not enabled:
+                self.wayland_power_target = target
+        elif platform == "xcb":
+            command = ["xset", "dpms", "force", "on" if enabled else "off"]
+        else:
+            self.power_error = "Monitor standby is unavailable on this display platform"
+            return
+        try:
+            run(command, stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, timeout=1, check=True)
+        except FileNotFoundError:
+            self.power_error = f"Install {command[0]} to control monitor standby"
+        except (OSError, SubprocessError):
+            self.power_error = f"{command[0]} could not change monitor power"
+        else:
+            self.power_error = None
+            if enabled:
+                self.wayland_power_target = None
+
     def publish(self):
         from PySide6.QtGui import QImage
         output = self.current
@@ -162,6 +196,7 @@ class OutputController:
         return {
             "active": asdict(self.current) if self.current else None,
             "error": self.error,
+            "power_error": self.power_error,
             "screens": [screen.name() for screen in QGuiApplication.screens()
                         if QGuiApplication.platformName() not in {"offscreen", "minimal"}],
             "available": ["hdmi", "displaylink", "ndi"],

@@ -177,6 +177,10 @@ def attach(window, verify):
     display.on_lock(clear)
 
     def deck_event(kind, index, pressed, when):
+        if display.sleeping:
+            if kind == "key" and index == 0 and pressed:
+                display.enable_display()
+            return
         if kind == "dial":
             if not display.locked and not display.sleeping:
                 dial = display.deck_dials.get(window.control_page, {}).get(str(index + 1), {})
@@ -196,7 +200,9 @@ def attach(window, verify):
 
     def deck_tick():
         keypad.refresh()
-        if display.locked:
+        if display.sleeping:
+            labels = ("Enable display",)
+        elif display.locked:
             if keypad.length:
                 digits = tuple((str(index), "#f2f5f8", "#10141c", 30)
                                for index in range(1, keypad.clear_key + 1))
