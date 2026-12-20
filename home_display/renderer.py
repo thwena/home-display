@@ -12,6 +12,7 @@ from .outputs import Output, OutputController
 from .metrics import Metrics
 from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
 from .capabilities import apply_content
+from .widgets import ENTITY_ICONS
 
 BACKGROUND = "#10141c"
 PANEL = "#1b2331"
@@ -119,6 +120,111 @@ class Canvas(QWidget):
         self.text(rect, value, min(size, limit), self.color(settings.get("foreground", TEXT), settings),
                   alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"),
                   minimum_size=1 if percent is not None else 10)
+
+    def entity_status(self, rect, icon, state, label, settings):
+        painter = self.painter
+        if "background" in settings:
+            painter.fillRect(rect, self.color(settings["background"], settings))
+
+        inactive, active = ENTITY_ICONS[icon]
+        known = state in (inactive, active)
+        is_active = state == active
+        colors = (("#b2bac8", ACCENT) if icon in ("light", "power") else (ACCENT, "#ffbd7a"))
+        color = colors[int(is_active)] if known else "#b2bac8"
+        captions = [label] if label else []
+        if settings.get("show_state", True):
+            captions.append(state.replace("_", " ").capitalize())
+
+        row_height = min(rect.height() * .19, rect.width() * .18)
+        size = min(rect.width() * .82, (rect.height() - row_height * len(captions)) * .92)
+        top = rect.center().y() - (size + row_height * len(captions)) / 2
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(rect.center().x() - size / 2, top)
+        painter.scale(size / 24, size / 24)
+        pen = QPen(self.color(color, settings), 1.65)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+
+        path = QPainterPath()
+        if not known:
+            painter.drawEllipse(QRectF(3, 3, 18, 18))
+            path.moveTo(9, 10)
+            path.cubicTo(9, 6, 16, 6, 15, 10)
+            path.cubicTo(15, 12, 12, 12, 12, 14)
+            painter.drawPoint(QPointF(12, 17))
+        elif icon == "lock":
+            painter.drawRoundedRect(QRectF(5, 10, 14, 11), 2, 2)
+            path.moveTo(8, 10)
+            path.lineTo(8, 6)
+            path.cubicTo(8, 1, 16, 1, 16, 6)
+            path.lineTo(16, 7 if is_active else 10)
+            painter.drawLine(QLineF(12, 14, 12, 17))
+        elif icon == "garage":
+            path.moveTo(3, 20)
+            path.lineTo(3, 8)
+            path.lineTo(12, 3)
+            path.lineTo(21, 8)
+            path.lineTo(21, 20)
+            painter.drawRect(QRectF(6, 9, 12, 3 if is_active else 11))
+            if not is_active:
+                painter.drawLine(QLineF(6, 13, 18, 13))
+                painter.drawLine(QLineF(6, 16.5, 18, 16.5))
+        elif icon == "door":
+            painter.drawRect(QRectF(5, 3, 14, 18))
+            if is_active:
+                path.moveTo(5, 3)
+                path.lineTo(15, 6)
+                path.lineTo(15, 19)
+                path.lineTo(5, 21)
+            painter.drawPoint(QPointF(12 if is_active else 15, 12))
+        elif icon == "window":
+            painter.drawRect(QRectF(3, 4, 18, 16))
+            painter.drawLine(QLineF(12, 4, 12, 20))
+            if is_active:
+                path.moveTo(12, 4)
+                path.lineTo(17, 7)
+                path.lineTo(17, 17)
+                path.lineTo(12, 20)
+            else:
+                painter.drawLine(QLineF(3, 12, 21, 12))
+        elif icon == "gate":
+            painter.drawLine(QLineF(3, 5, 3, 21))
+            painter.drawLine(QLineF(21, 5, 21, 21))
+            end = 13 if is_active else 21
+            painter.drawRect(QRectF(3, 8, end - 3, 10))
+            for fraction in (.25, .5, .75):
+                x = 3 + (end - 3) * fraction
+                painter.drawLine(QLineF(x, 8, x, 18))
+        elif icon == "light":
+            path.moveTo(9, 17)
+            path.cubicTo(9, 14, 7, 14, 7, 11)
+            path.cubicTo(7, 4, 17, 4, 17, 11)
+            path.cubicTo(17, 14, 15, 14, 15, 17)
+            path.closeSubpath()
+            painter.drawLine(QLineF(10, 20, 14, 20))
+            if is_active:
+                for ray in (QLineF(12, 2, 12, 3), QLineF(2, 10, 4, 10), QLineF(20, 10, 22, 10)):
+                    painter.drawLine(ray)
+        else:
+            painter.drawArc(QRectF(4, 5, 16, 16), 125 * 16, 290 * 16)
+            painter.drawLine(QLineF(12, 3, 12, 11))
+            if not is_active:
+                painter.drawLine(QLineF(5, 19, 19, 5))
+        painter.drawPath(path)
+        painter.restore()
+
+        foreground = self.color(settings.get("foreground", TEXT), settings)
+        font = QFont(settings["font"]) if settings.get("font") else QFont()
+        font.setPixelSize(max(1, int(row_height * .68)))
+        metrics = QFontMetricsF(font)
+        for index, caption in enumerate(captions):
+            row = QRectF(rect.x(), top + size + index * row_height, rect.width(), row_height)
+            width = metrics.horizontalAdvance(caption)
+            font_size = font.pixelSize() * min(1, rect.width() * .96 / max(1, width))
+            self.text(row, caption, font_size, foreground,
+                      family=settings.get("font"), minimum_size=1)
 
     def part_text(self, rect, parts, settings):
         if "background" in settings:

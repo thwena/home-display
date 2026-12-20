@@ -12,7 +12,7 @@ from .modules import DECK_MODELS, LEGACY_WEB_MODULES, MODULES
 from .modules.clock import validate as validate_appearance
 from .modules.content import duration
 from .outputs import Output
-from .widgets import builtins
+from .widgets import ENTITY_ICONS, builtins
 
 
 @dataclass(frozen=True)
@@ -103,6 +103,11 @@ def parse(document, *, allow_legacy_ids=False):
                     if (not isinstance(entity_id, str) or len(entity_id) > 255
                             or not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", entity_id)):
                         raise LayoutValidationError("An entity status widget requires a Home Assistant entity ID")
+                    icon = tile.settings.get("icon", "auto")
+                    if icon not in ("auto", "text", *ENTITY_ICONS):
+                        raise LayoutValidationError("Invalid entity status icon")
+                    if type(tile.settings.get("show_state", True)) is not bool:
+                        raise LayoutValidationError("Show state text must be a checkbox setting")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
                     tile.kind not in {"text", "countdown", "camera"} or type(tile.settings["all_pages"]) is not bool

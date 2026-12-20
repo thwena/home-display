@@ -473,7 +473,20 @@ function renderClockSettings() {
     input.pattern = "[a-z0-9_]+[.][a-z0-9_]+";
     input.maxLength = 255;
     input.value = settings.entity_id ?? "";
-    field("Entity ID",input,el => el.value);
+    field("entity_id","Entity ID",input,el => el.value);
+    const caption = document.createElement("input");
+    caption.value = tile.label ?? "";
+    caption.onchange = () => {
+      checkpoint(); tile.label = caption.value.trim(); caption.value = tile.label;
+      draw(); syncYaml();
+    };
+    const captionLabel = document.createElement("label");
+    captionLabel.append("Label",caption); fields.append(captionLabel);
+    select("icon","Icon",[
+      ["auto","Automatic"],["lock","Padlock"],["garage","Garage door"],["door","Door"],
+      ["window","Window"],["gate","Gate"],["light","Light bulb"],["power","Power"],["text","Text only"]
+    ],"auto");
+    if (settings.icon !== "text") toggle("show_state","Show state text",true);
     color("foreground","Text color","#f2f5f8"); color("background","Background","#10141c");
     return;
   }
