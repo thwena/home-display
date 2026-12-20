@@ -39,6 +39,43 @@ def draw_clock(canvas, rect, tile):
         canvas.clock(rect, formatted(settings), settings)
 
 
+ENTITY_ICONS = {
+    "lock": ("locked", "unlocked"),
+    "garage": ("closed", "open"),
+    "door": ("closed", "open"),
+    "window": ("closed", "open"),
+    "gate": ("closed", "open"),
+    "light": ("off", "on"),
+    "power": ("off", "on"),
+}
+
+
+def draw_entity_status(canvas, rect, tile):
+    settings = tile.settings
+    entity_id = settings["entity_id"]
+    state = canvas.display.entity_state(entity_id)
+    icon = settings.get("icon", "auto")
+    if icon == "auto":
+        domain, name = entity_id.split(".", 1)
+        if domain == "lock":
+            icon = "lock"
+        elif domain == "light":
+            icon = "light"
+        elif domain == "switch":
+            icon = "power"
+        elif domain in ("cover", "binary_sensor"):
+            parts = set(name.split("_"))
+            icon = next((kind for kind in ("garage", "gate", "window", "door") if kind in parts), "text")
+        else:
+            icon = "text"
+    if icon == "text":
+        canvas.styled_text(rect, (tile.label or entity_id) + ": " + state, settings)
+    else:
+        if entity_id.startswith("binary_sensor.") and icon in ("garage", "door", "window", "gate"):
+            state = {"off": "closed", "on": "open"}.get(state, state)
+        canvas.entity_status(rect, icon, state, tile.label, settings)
+
+
 def builtins(disabled=()):
     registry = Registry(disabled)
     registry.register("date", Widget(
@@ -48,9 +85,7 @@ def builtins(disabled=()):
     registry.register("clock", Widget(
         draw_clock, public=True
     ))
-    registry.register("entity_status", Widget(lambda canvas, rect, tile: canvas.styled_text(
-        rect, (tile.label or tile.settings["entity_id"]) + ": "
-        + canvas.display.entity_state(tile.settings["entity_id"]), tile.settings)))
+    registry.register("entity_status", Widget(draw_entity_status))
     registry.register("camera", Widget(
         render_camera, uses_video=True
     ))

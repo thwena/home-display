@@ -438,7 +438,14 @@ and leave `entity_status` off. The browser can still sign in and edit layouts.
 
 Add an **HA entity status** widget to an unlocked layout and enter the full HA
 entity ID, such as `cover.garage_door` or `lock.front_door`. Adding the widget in
-the editor enables the module. When editing YAML with an explicit module list,
+the editor enables the module. In widget settings, set **Label** to identify
+the device, such as Front Door or Garage Door. **Icon** defaults to Automatic,
+which picks a padlock, light bulb, or power icon for locks, lights, and
+switches. Cover and binary sensor IDs containing garage, door, window, or gate
+as a separate word also get matching icons. Choose any of the seven icon types
+explicitly or use text only. A shared question mark appears when an icon has no
+confirmed binary state. Turn off **Show state text** to show only the icon and
+label. When editing YAML with an explicit module list,
 include `entity_status`. Issue a dedicated token with
 `home-display --state-dir PATH issue-token ha-states --scope entity_status`.
 This token only works at `/v1/entity-status`. Home Display only accepts entity
