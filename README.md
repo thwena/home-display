@@ -465,6 +465,21 @@ The **Grid snap** dropdown applies to dragging and resizing. Choose Off, 0.25%,
 0.5%, 1%, 2.5%, 5%, or 10%. Each increment is a percentage of the display width
 or height. The numeric geometry fields also accept exact normalized coordinates.
 
+## Remote unlock for Home Control
+
+Set `remote_unlock: true` at the top level of the layout YAML to enable
+`POST /v1/unlock`. Privacy and the control API must also be enabled. Issue a
+dedicated credential on the display host:
+
+```bash
+home-display --state-dir /var/lib/home-display issue-token home-control --scope display_unlock
+```
+
+Store the credential on the Home Control server and send it as a bearer token
+over HTTPS. This credential is scoped to this endpoint. A successful request
+returns `{"locked":false}`. If the display is asleep, wake it separately
+before unlocking. Use the Home Control room's PIN to authorize the request.
+
 ## Display standby and auto-lock
 
 Assign **Disable display** to a Stream Deck key, or send a control-authorized

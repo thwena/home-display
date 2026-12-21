@@ -84,7 +84,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
     next_login = 0.0
     started = monotonic()
 
-    def authorize(request, write=False, entity_publish=False):
+    def authorize(request, write=False, entity_publish=False, display_unlock=False):
         bearer = request.headers.get("authorization", "")
         browser = not bearer
         token = request.cookies.get("display_session", "") if browser else bearer.removeprefix("Bearer ")
@@ -92,7 +92,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         if not row or row[1].startswith("browser") != browser:
             raise HTTPException(401, "Authentication required")
         actor, scope, csrf = row
-        if (scope == "entity_status") != entity_publish:
+        if (scope == "entity_status") != entity_publish or (scope == "display_unlock") != display_unlock:
             raise HTTPException(403, "Credential scope is not allowed for this endpoint")
         if write and (scope == "read" or browser and not secrets.compare_digest(
             csrf, request.headers.get("x-csrf-token", "")
@@ -251,6 +251,25 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
                 display.pin(body.layout)
             else:
                 display.select(trigger, body.layout, mode, body.duration, body.priority)
+
+    @app.post("/v1/unlock")
+    async def unlock_display(request: Request):
+        require_control_api()
+        actor, _, token, _ = authorize(request, write=True, display_unlock=True)
+
+        def unlock():
+            require_control_api()
+            if not display.remote_unlock or not display.privacy:
+                raise HTTPException(403, "Remote display unlock is disabled")
+            credential = store.access(token)
+            if not credential or credential[1] != "display_unlock":
+                raise HTTPException(401, "Authentication required")
+            if not display.unlock_remote():
+                raise HTTPException(409, "Wake the display before unlocking")
+            store.audit(actor, "display-unlock")
+            return {"locked": display.locked}
+
+        return await bridge.call(unlock)
 
     @app.post("/v1/actions")
     async def action(body: Action, request: Request):

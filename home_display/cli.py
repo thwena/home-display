@@ -62,7 +62,7 @@ def main(argv=None):
     admin.add_argument("--replace", action="store_true")
     issue = actions.add_parser("issue-token")
     issue.add_argument("label")
-    issue.add_argument("--scope", choices=["read", "control", "emergency", "entity_status"], default="read")
+    issue.add_argument("--scope", choices=["read", "control", "emergency", "entity_status", "display_unlock"], default="read")
     issue.add_argument("--days", type=int, choices=range(1, 366), default=30, metavar="1–365")
     actions.add_parser("revoke-token")
     modules = actions.add_parser("modules")

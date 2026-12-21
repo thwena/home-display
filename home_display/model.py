@@ -63,6 +63,8 @@ class Display:
     entity_states: dict = field(default_factory=dict, init=False)
     web_editor: bool = True
     control_api: bool = True
+    remote_unlock: bool = False
+    on_remote_unlock: Callable[[], None] | None = field(default=None, init=False, repr=False)
     sleep_lock_seconds: int = DEFAULT_SLEEP_LOCK_SECONDS
     disabled_since: float | None = field(default=None, init=False)
     on_display_power: Callable[[bool], None] | None = field(default=None, init=False, repr=False)
@@ -147,6 +149,15 @@ class Display:
     def wake(self):
         self.lock()
         self.enable_display()
+
+    def unlock_remote(self):
+        if not self.remote_unlock or self.sleeping or not self.privacy:
+            return False
+        if self.locked:
+            self.locked = False
+            if self.on_remote_unlock:
+                self.on_remote_unlock()
+        return True
 
     def unlock_local(self, verify):
         if not self.sleeping and verify():
