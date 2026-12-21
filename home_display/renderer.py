@@ -476,6 +476,7 @@ class Window(QWidget):
         self.pending_keys = {}
         display.on_lock(self.cancel_pending_keys)
         display.on_lock(self.refresh)
+        display.on_remote_unlock = self.refresh
         self.refresh()
 
     def refresh(self):

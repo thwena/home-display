@@ -39,6 +39,7 @@ class ConfigReload:
         self.display.enabled = config.display.enabled
         self.display.web_editor = config.display.web_editor
         self.display.control_api = config.display.control_api
+        self.display.remote_unlock = config.display.remote_unlock
         self.display.sleep_lock_seconds = config.display.sleep_lock_seconds
         self.display.check_sleep_lock()
         self.display.deck_model = config.display.deck_model

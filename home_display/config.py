@@ -288,10 +288,14 @@ def parse(document, *, allow_legacy_ids=False):
         sleep_lock_seconds = raw.get("sleep_lock_seconds", DEFAULT_SLEEP_LOCK_SECONDS)
         if type(sleep_lock_seconds) is not int or not 0 <= sleep_lock_seconds <= 86400:
             raise LayoutValidationError("Lock after display disable must be 0 to 86400 seconds")
+        remote_unlock = raw.get("remote_unlock", False)
+        if type(remote_unlock) is not bool:
+            raise LayoutValidationError("Remote unlock must be true or false")
         output = Output(**raw.get("output", {}))
         return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
                               deck_dials=deck_dials, web_editor="web_editor" in enabled,
-                              control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds),
+                              control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds,
+                              remote_unlock=remote_unlock),
                       sources, disabled, gap, delay, controls, output)
     except LayoutValidationError:
         raise
