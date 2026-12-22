@@ -63,6 +63,10 @@ class ConfigReload:
         self.display.entity_states = {
             key: value for key, value in self.display.entity_states.items() if key in allowed_entities
         }
+        self.display.weather_temperatures = {
+            key: value for key, value in self.display.weather_temperatures.items()
+            if "weather" in self.display.enabled and key in allowed_entities
+        }
         self.display.requests = {
             key: request for key, request in self.display.requests.items()
             if request.page in self.display.pages and request.page != self.display.lock_page

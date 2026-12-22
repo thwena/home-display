@@ -76,6 +76,18 @@ def draw_entity_status(canvas, rect, tile):
         canvas.entity_status(rect, icon, state, tile.label, settings)
 
 
+def draw_weather(canvas, rect, tile):
+    entity_id = tile.settings["entity_id"]
+    state = canvas.display.entity_state(entity_id)
+    condition = {
+        "clear-night": "Clear night", "partlycloudy": "Partly cloudy",
+        "lightning-rainy": "Thunderstorms", "snowy-rainy": "Wintry mix",
+        "windy-variant": "Windy",
+    }.get(state, state.replace("_", " ").replace("-", " ").capitalize())
+    temperature = canvas.display.weather_temperature(entity_id)
+    canvas.weather(rect, tile.label, temperature, condition or "Unavailable", tile.settings)
+
+
 def builtins(disabled=()):
     registry = Registry(disabled)
     registry.register("date", Widget(
@@ -86,6 +98,7 @@ def builtins(disabled=()):
         draw_clock, public=True
     ))
     registry.register("entity_status", Widget(draw_entity_status))
+    registry.register("weather", Widget(draw_weather, public=True))
     registry.register("camera", Widget(
         render_camera, uses_video=True
     ))

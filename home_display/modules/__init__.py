@@ -32,6 +32,7 @@ MODULES = {
     "control_api": Module(),
     "tv_cec": Module(packages=("v4l-utils",), actions=TV_ACTIONS),
     "entity_status": Module("entity_status"),
+    "weather": Module("weather"),
     "label": Module("label"),
     "date": Module("date", packages=("tzdata",)),
     "clock": Module("clock", packages=("tzdata",)),

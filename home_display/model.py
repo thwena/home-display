@@ -61,6 +61,7 @@ class Display:
     module_failures: dict = field(default_factory=dict)
     content: object = field(default_factory=lambda: Content())
     entity_states: dict = field(default_factory=dict, init=False)
+    weather_temperatures: dict = field(default_factory=dict, init=False)
     web_editor: bool = True
     control_api: bool = True
     cec_device: str = "/dev/cec0"
@@ -71,10 +72,13 @@ class Display:
     on_display_power: Callable[[bool], None] | None = field(default=None, init=False, repr=False)
 
     def entity_ids(self):
-        if "entity_status" not in self.enabled:
-            return set()
         return {tile.settings["entity_id"] for tiles in self.pages.values()
-                for tile in tiles if tile.kind == "entity_status"}
+                for tile in tiles if tile.kind in {"entity_status", "weather"} and tile.kind in self.enabled}
+
+    def weather_temperature(self, entity_id):
+        if self.entity_state(entity_id) in ("unknown", "unavailable"):
+            return ""
+        return self.weather_temperatures.get(entity_id, "")
 
     def entity_state(self, entity_id):
         state, expires = self.entity_states.get(entity_id, ("unavailable", 0))
