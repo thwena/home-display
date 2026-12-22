@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
 from .outputs import Output, OutputController, needs_rotation
 from .metrics import Metrics
 from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
-from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action
+from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action
+from .modules.tv_cec import CecError, TV_ACTIONS
 from .widgets import ENTITY_ICONS
 
 BACKGROUND = "#10141c"
@@ -538,7 +539,8 @@ class Window(QWidget):
                 if self.display.locked or (self.display.sleeping and step["action"] not in {"wait", "display.enable"}):
                     return
                 if step["action"] != "wait":
-                    self.control(step)
+                    if self.control(step) is False:
+                        return
                     continue
                 timer = QTimer(self)
                 timer.setSingleShot(True)
@@ -568,6 +570,12 @@ class Window(QWidget):
             self.display.blank()
         elif action in DISPLAY_ACTIONS:
             apply_display_action(self.display, action)
+        elif action in TV_ACTIONS:
+            try:
+                apply_tv_action(self.display, action)
+            except CecError as error:
+                self.setWindowTitle(f"Home Display — {error}")
+                return False
         elif "." in action:
             try:
                 apply_content(self.display, action, spec["target"], spec.get("seconds"),

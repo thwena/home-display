@@ -14,7 +14,8 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSoc
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, capabilities
+from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action, capabilities
+from .modules.tv_cec import CecError, TV_ACTIONS
 from .config import atomic_write
 from .modules import status as module_status
 from .modules.content import duration as valid_duration
@@ -229,6 +230,11 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             raise HTTPException(403, "Action unavailable")
         if body.action in DISPLAY_ACTIONS:
             apply_display_action(display, body.action)
+        elif body.action in TV_ACTIONS:
+            try:
+                apply_tv_action(display, body.action)
+            except CecError as error:
+                raise HTTPException(503, str(error)) from error
         elif "." in body.action:
             apply_content(display, body.action, body.target, body.seconds, body.text, body.expires)
         elif body.action == "blank":

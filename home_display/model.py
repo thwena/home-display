@@ -63,6 +63,7 @@ class Display:
     entity_states: dict = field(default_factory=dict, init=False)
     web_editor: bool = True
     control_api: bool = True
+    cec_device: str = "/dev/cec0"
     remote_unlock: bool = False
     on_remote_unlock: Callable[[], None] | None = field(default=None, init=False, repr=False)
     sleep_lock_seconds: int = DEFAULT_SLEEP_LOCK_SECONDS

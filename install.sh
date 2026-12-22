@@ -73,6 +73,9 @@ else
 fi
 
 getent passwd home-display >/dev/null || useradd --create-home --shell /bin/sh home-display
+case " $(printf '%s' "$packages" | tr '\n' ' ') " in
+    *" v4l-utils "*) usermod -aG video home-display ;;
+esac
 install -d -m 0755 /opt/home-display/releases
 install -d -m 0750 -o root -g home-display /etc/home-display
 install -d -m 0700 -o home-display -g home-display /var/lib/home-display
