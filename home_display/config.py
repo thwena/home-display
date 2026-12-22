@@ -108,6 +108,11 @@ def parse(document, *, allow_legacy_ids=False):
                         raise LayoutValidationError("Invalid entity status icon")
                     if type(tile.settings.get("show_state", True)) is not bool:
                         raise LayoutValidationError("Show state text must be a checkbox setting")
+                if tile.kind == "weather":
+                    entity_id = tile.settings.get("entity_id", "")
+                    if (not isinstance(entity_id, str) or len(entity_id) > 255
+                            or not re.fullmatch(r"weather\.[a-z0-9_]+", entity_id)):
+                        raise LayoutValidationError("A weather widget requires a Home Assistant weather entity ID")
                 validate_appearance(tile.settings)
                 if "all_pages" in tile.settings and (
                     tile.kind not in {"text", "countdown", "camera"} or type(tile.settings["all_pages"]) is not bool

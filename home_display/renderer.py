@@ -131,6 +131,19 @@ class Canvas(QWidget):
                   alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"),
                   minimum_size=1 if percent is not None else 10)
 
+    def weather(self, rect, label, temperature, condition, settings):
+        if "background" in settings:
+            self.painter.fillRect(rect, self.color(settings["background"], settings))
+        appearance = dict(settings, size_percent=92)
+        appearance.pop("background", None)
+        rows = [(text, weight) for text, weight in ((label, 1), (temperature, 2), (condition, 1)) if text]
+        height = rect.height() / sum(weight for _, weight in rows)
+        top = rect.top()
+        for text, weight in rows:
+            row = QRectF(rect.left(), top, rect.width(), height * weight)
+            self.styled_text(row, text, appearance, fit_font=True)
+            top += row.height()
+
     def entity_status(self, rect, icon, state, label, settings):
         painter = self.painter
         if "background" in settings:

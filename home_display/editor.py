@@ -6,54 +6,88 @@ from .modules import DECK_MODELS
 EDITOR = """<!doctype html>
 <html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Home Display layouts</title>
 <style>
-body{font:16px system-ui;background:#10141c;color:#f2f5f8;margin:2rem;max-width:1100px}
-button,select,input,textarea{font:inherit;margin:.3rem;background:#242d3b;color:inherit;border:1px solid #586679;padding:.35rem}
-#board{position:relative;width:min(100%,900px);aspect-ratio:16/9;background:#1b2331;
-background-image:linear-gradient(to right,#374554 1px,transparent 1px),linear-gradient(to bottom,#374554 1px,transparent 1px);
-background-size:var(--grid-size,5%) var(--grid-size,5%);touch-action:none}
-#board[data-snap="0"]{background-image:none}
-.tile{position:absolute;box-sizing:border-box;background:#275d70;border:1px solid #a5e7dc;padding:.5rem;overflow:hidden;cursor:move}
-.handle{position:absolute;right:0;bottom:0;background:#a5e7dc;width:14px;height:14px;cursor:nwse-resize}
-textarea{box-sizing:border-box;display:block;width:100%;min-height:18em}
-a{color:#a5e7dc}
-#clock-settings{border:1px solid #586679;margin:.75rem 0;padding:.75rem}
-#clock-settings label{display:inline-flex;align-items:center;gap:.25rem;margin-right:.5rem}
-#clock-settings input[type=number]{width:5em}
-#clock-settings input[type=color]{width:3em;height:2em;box-sizing:border-box;padding:.15rem}
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#e6e9ff;background:#101222;
+--muted:#aeb6d6;--accent:#d7b8eb;--line:#c5b5fd29;--glass:#22223be0;
+--panel:linear-gradient(145deg,#ffffff13,#ffffff05),var(--glass);
+--primary:linear-gradient(145deg,#c181f0,#8a6cff)}
 *{box-sizing:border-box}
-body{margin:1rem auto;padding:0 1rem}
-button{cursor:pointer;border-radius:.35rem}
-button:disabled{opacity:.55;cursor:default}
-button:not(:disabled):hover,.tile.active{outline:2px solid #a5e7dc}
-#save,#add-widget{background:#a5e7dc;color:#102428;font-weight:bold}
-#board{width:100%;max-width:min(900px,calc(80vh * var(--layout-ratio, 1.7778)));isolation:isolate;overflow:hidden;border:1px solid #586679}
-.tile{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.tile.active{outline-offset:-3px;background:#24677e}
-.tile .handle{width:14px;height:14px}
-#geometry input{width:6em}
-select,input{max-width:100%}
-#message{color:#ffe3a5;position:sticky;top:0;background:#10141c;z-index:2}
-.toolbar{display:flex;align-items:center;flex-wrap:wrap;margin:.4rem 0}
-#delete-widget,#delete-page{color:#ffb8ae}
-#identity{color:#a5e7dc;overflow-wrap:anywhere}
-@media(max-width:600px){body{padding:0 .45rem}button,select,input{margin:.16rem;font-size:.9rem}}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:
+radial-gradient(ellipse at 7% 2%,#7133a85c,transparent 36%),
+radial-gradient(ellipse at 88% 12%,#3443ae4d,transparent 42%),
+radial-gradient(ellipse at 80% 98%,#267b8240,transparent 38%),#101222;background-attachment:fixed}
+.shell{width:min(1500px,100% - 2rem);margin-inline:auto}
+header{background:#151429bf;border-bottom:1px solid var(--line);backdrop-filter:blur(24px)}
+.header-inner{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:74px}
+.brand{color:#e8ecff;font-size:1.25rem;font-weight:750;letter-spacing:-.025em;text-decoration:none}
+main{padding-block:clamp(1.25rem,3vw,2.75rem)}
+h1{font-size:clamp(1.25rem,2.5vw,1.75rem);letter-spacing:-.035em;margin:0}
+a{color:var(--accent)}
+button,select,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:.55rem;
+min-height:40px;padding:.5rem .65rem;background:#24243a}
+button{cursor:pointer;background:#ffffff09;box-shadow:inset 0 1px #ffffff0e;font-weight:630}
+button:not(:disabled):hover{background:#ffffff18;border-color:#b59cdc}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #d9b1f5;outline-offset:2px}
+#save,#add-widget{background:var(--primary);color:#1d142d;border-color:#d1a7f4;box-shadow:inset 0 1px #fff6}
+#save:not(:disabled):hover,#add-widget:not(:disabled):hover{background:linear-gradient(145deg,#d194f5,#9c80ff)}
+nav{justify-content:space-between;padding:.55rem;background:#19192db3;border:1px solid var(--line);border-radius:.9rem}
+nav button[aria-pressed=true]{background:linear-gradient(135deg,#ffffff1b,#a970e535);border-color:#bf9ce876}
+.toolbar,.button-group,.form-footer{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}
+.toolbar{margin-bottom:.65rem}
+label{color:var(--muted)}
+.toolbar label,#geometry label,#clock-settings label{display:inline-flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.editor-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(18rem,22rem);gap:1rem;align-items:start}
+.panel,details{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:1.1rem;
+padding:clamp(.8rem,2vw,1.25rem);box-shadow:inset 0 1px #ffffff13,0 24px 70px #04061454}
+.panel h2{font-size:.9rem;margin:0 0 .85rem;color:#e8ecff}
+#board{position:relative;aspect-ratio:16/9;touch-action:none;width:100%;margin-inline:auto;
+max-width:min(900px,calc(80vh * var(--layout-ratio,1.7778)));isolation:isolate;overflow:hidden;
+border:1px solid #a58bc94d;border-radius:.65rem;background:#161627;
+background-image:linear-gradient(to right,#a59ac72b 1px,transparent 1px),linear-gradient(to bottom,#a59ac72b 1px,transparent 1px);
+background-size:var(--grid-size,5%) var(--grid-size,5%)}
+#board[data-snap="0"]{background-image:none}
+.tile{position:absolute;background:#534277;border:1px solid #c8a8ed;border-radius:.3rem;padding:.45rem;
+overflow:hidden;cursor:move;white-space:nowrap;text-overflow:ellipsis;color:#f4eaff}
+.tile.active{outline:2px solid #e2c2ff;outline-offset:-3px;background:#60498a}
+.handle{position:absolute;right:0;bottom:0;background:#e2c2ff;width:14px;height:14px;cursor:nwse-resize;border-top-left-radius:.3rem}
+#geometry{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+#geometry input{width:100%;min-width:0}
+#clock-settings{border:1px solid var(--line);border-radius:.7rem;margin:1rem 0 0;padding:.65rem;min-width:0}
+#clock-settings label{margin:.25rem}
+#clock-settings input[type=number]{width:5.5em}
+#clock-settings input[type=color]{width:3em;min-height:32px;padding:.15rem}
+select,input,textarea{max-width:100%}
+textarea{display:block;width:100%;min-height:18em;margin:.75rem 0;font-family:ui-monospace,monospace}
+#message,#id-error{color:#ffe3a5;margin:.65rem 0}
+#message:empty,#id-error:empty{display:none}
+#delete-widget,#delete-page,#camera-delete,#deck-delete{color:#ffb8c2}
+#identity{color:var(--accent);overflow-wrap:anywhere}
 #deck-keys{display:grid;grid-template-columns:repeat(3,minmax(0,6rem));gap:.4rem;margin:.5rem 0}
-#deck-keys button{aspect-ratio:1;margin:0;overflow-wrap:anywhere}
-#deck-keys button[aria-pressed=true]{border-color:#a5e7dc;background:#275d70}
+#deck-keys button{aspect-ratio:1;overflow-wrap:anywhere}
+#deck-keys button[aria-pressed=true]{border-color:var(--accent);background:#534277}
 #deck-fields label:not([hidden]){display:inline-block}
-#camera-form label{display:block}
+#camera-form label{display:grid;gap:.3rem;margin-bottom:.6rem}
 #camera-form input{width:min(32rem,100%)}
+details{margin-top:1rem}
+summary{cursor:pointer;color:var(--accent)}
+.form-footer{margin-top:1rem;justify-content:flex-end}
+@media(max-width:880px){.editor-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:550px){.shell{width:calc(100% - 1rem)}.header-inner{min-height:58px}
+button,select,input{font-size:.9rem}.toolbar,.button-group{gap:.4rem}}
 </style>
-<body><a href="/">Home Display</a><h1>Layouts</h1>
+<body>
+<header><div class="shell header-inner"><a class="brand" href="/">Home Display</a><h1>Layout editor</h1></div></header>
+<main class="shell" hidden>
 <p id="message" aria-live="polite"></p><p id="id-error" role="alert"></p>
-<main hidden>
 <nav class="toolbar" aria-label="Editor views">
-<button id="show-layout" aria-pressed="true">Layouts</button>
+<div class="button-group"><button id="show-layout" aria-pressed="true">Layouts</button>
 <button id="show-cameras" aria-pressed="false">Cameras</button>
-<button id="show-deck" aria-pressed="false">Stream Deck</button>
-<button id="undo">Undo</button><button id="redo">Redo</button>
+<button id="show-deck" aria-pressed="false">Stream Deck</button></div>
+<div class="button-group"><button id="undo">Undo</button><button id="redo">Redo</button></div>
 </nav>
-<section id="layout-view" aria-label="Layouts">
+<section id="layout-view" class="editor-grid" aria-label="Layouts">
+<div class="panel"><h2>Canvas</h2>
 <div class="toolbar"><label>Page <select id="pages"></select></label>
 <button id="new-page">New page</button><button id="rename-page">Rename page</button>
 <button id="copy-page">Duplicate page</button><button id="delete-page">Delete page</button>
@@ -67,14 +101,15 @@ select,input{max-width:100%}
 </select></label>
 <label>Lock after display disable (seconds) <input id="sleep-lock-seconds" type="number" min="0" max="86400" step="1" required></label>
 </div>
-<div id="board" aria-label="Layout geometry preview"></div>
+<div id="board" aria-label="Layout geometry preview"></div></div>
+<aside class="panel" aria-label="Widget inspector"><h2>Widget inspector</h2>
 <div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
 <button id="rename-widget">Rename label</button><button id="change-id">Change ID</button><button id="copy-widget">Duplicate widget</button>
 <button id="delete-widget">Delete widget</button><span id="identity"></span></div>
 <div id="geometry"></div>
-<fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset>
+<fieldset id="clock-settings" hidden><legend>Widget settings</legend><div></div></fieldset></aside>
 </section>
-<section id="cameras-view" aria-label="Cameras" hidden>
+<section class="panel" id="cameras-view" aria-label="Cameras" hidden>
 <div class="toolbar"><label>Camera <select id="camera-sources"></select></label></div>
 <form id="camera-form">
 <label>Source ID <input id="camera-id" required></label>
@@ -86,7 +121,7 @@ select,input{max-width:100%}
 <button id="camera-delete" type="button" hidden>Delete source</button>
 </form>
 </section>
-<section id="deck-view" aria-label="Stream Deck" hidden>
+<section class="panel" id="deck-view" aria-label="Stream Deck" hidden>
 <div class="toolbar"><label>Physical model <select id="deck-model"></select></label></div>
 <div id="deck-controls" hidden>
 <div class="toolbar"><label>Button page <select id="deck-pages"></select></label>
@@ -98,7 +133,7 @@ select,input{max-width:100%}
 </section>
 <details><summary>YAML</summary><textarea id="yaml" aria-label="Layout YAML"></textarea>
 <button id="parse">Use YAML</button></details>
-<button id="save">Save</button><button id="discard">Discard</button>
+<div class="form-footer"><button id="discard">Discard</button><button id="save">Save</button></div>
 </main>
 <script>
 const get = selector => document.querySelector(selector);
@@ -143,7 +178,7 @@ function restore(from,to) {
   documentData = state.layout;
   finish(state.page,state.index);
 }
-const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", diagnostics:"Diagnostics"};
+const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", weather:"Weather", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean)
     .flatMap(step => [step, ...(step.then || [])]));
@@ -246,11 +281,13 @@ function addWidget(original) {
   tile.id = uniqueId(kind);
   if (original && tile.label) tile.label += " copy";
   if (!original && kind === "camera") tile.source = Object.keys(documentData.sources)[0];
-  if (!original && kind === "entity_status") {
-    const id = prompt("Home Assistant entity ID (for example cover.garage_door)")?.trim();
+  if (!original && ["entity_status","weather"].includes(kind)) {
+    const example = kind === "weather" ? "weather.home" : "cover.garage_door";
+    const domain = kind === "weather" ? "weather" : "[a-z0-9_]+";
+    const id = prompt("Home Assistant entity ID (for example "+example+")")?.trim();
     if (!id) return;
-    if (!/^[a-z0-9_]+[.][a-z0-9_]+$/.test(id) || id.length > 255)
-      return report(Error("Enter a Home Assistant entity ID such as cover.garage_door."));
+    if (!new RegExp("^"+domain+"[.][a-z0-9_]+$").test(id) || id.length > 255)
+      return report(Error("Enter a Home Assistant entity ID such as "+example+"."));
     tile.settings.entity_id = id;
   }
   if (!original && kind === "countdown") tile.settings.duration = 300;
@@ -470,10 +507,10 @@ function renderClockSettings() {
     return;
   }
   if (tile.kind === "diagnostics") return;
-  if (tile.kind === "entity_status") {
+  if (["entity_status","weather"].includes(tile.kind)) {
     const input = document.createElement("input");
     input.required = true;
-    input.pattern = "[a-z0-9_]+[.][a-z0-9_]+";
+    input.pattern = tile.kind === "weather" ? "weather[.][a-z0-9_]+" : "[a-z0-9_]+[.][a-z0-9_]+";
     input.maxLength = 255;
     input.value = settings.entity_id ?? "";
     field("entity_id","Entity ID",input,el => el.value);
@@ -485,11 +522,13 @@ function renderClockSettings() {
     };
     const captionLabel = document.createElement("label");
     captionLabel.append("Label",caption); fields.append(captionLabel);
-    select("icon","Icon",[
+    if (tile.kind === "entity_status") {
+      select("icon","Icon",[
       ["auto","Automatic"],["lock","Padlock"],["garage","Garage door"],["door","Door"],
       ["window","Window"],["gate","Gate"],["light","Light bulb"],["power","Power"],["text","Text only"]
     ],"auto");
-    if (settings.icon !== "text") toggle("show_state","Show state text",true);
+      if (settings.icon !== "text") toggle("show_state","Show state text",true);
+    }
     color("foreground","Text color","#f2f5f8"); color("background","Background","#10141c");
     return;
   }

@@ -78,6 +78,7 @@ class ActionSequence(BaseModel):
 
 class EntityStates(BaseModel):
     states: dict[str, str]
+    temperatures: dict[str, str] = Field(default_factory=dict)
 
 
 def create_app(display, video, bridge, store, secure=True, config_path=None, oidc=None, output_path=None):
@@ -338,7 +339,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         authorize(request, entity_publish=True)
 
         def targets():
-            if "entity_status" not in display.enabled:
+            if not {"entity_status", "weather"} & display.enabled:
                 raise HTTPException(404, "Entity status module disabled")
             return {"entities": sorted(display.entity_ids())}
 
@@ -352,13 +353,21 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         ):
             raise HTTPException(400, "Too many entity states or a value is too long")
 
+        if (body.temperatures.keys() - body.states.keys()
+                or any(not key.startswith("weather.") or len(value) > 24
+                       for key, value in body.temperatures.items())):
+            raise HTTPException(400, "Invalid weather temperatures")
+
         def publish():
-            if "entity_status" not in display.enabled:
+            if not {"entity_status", "weather"} & display.enabled:
                 raise HTTPException(404, "Entity status module disabled")
             accepted = display.entity_ids() & body.states.keys()
             expires = display.clock() + 60
             for entity_id in accepted:
                 display.entity_states[entity_id] = body.states[entity_id], expires
+                display.weather_temperatures.pop(entity_id, None)
+                if "weather" in display.enabled and entity_id in body.temperatures:
+                    display.weather_temperatures[entity_id] = body.temperatures[entity_id]
             return {"accepted": sorted(accepted)}
 
         return await bridge.call(publish)
