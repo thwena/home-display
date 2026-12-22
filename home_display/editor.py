@@ -75,11 +75,18 @@ summary{cursor:pointer;color:var(--accent)}
 @media(max-width:880px){.editor-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:550px){.shell{width:calc(100% - 1rem)}.header-inner{min-height:58px}
 button,select,input{font-size:.9rem}.toolbar,.button-group{gap:.4rem}}
+.editor-notice #message:empty{display:none}
+.editor-notice #message:not(:empty){margin:.8rem 0;padding:.6rem .8rem;border:1px solid var(--line);border-radius:.6rem;background:#28243a;color:#e6e9ff}
+.editor-notice button:not([hidden]){margin-bottom:.8rem}
 </style>
 <body>
 <header><div class="shell header-inner"><a class="brand" href="/">Home Display</a><h1>Layout editor</h1></div></header>
+<div class="shell editor-notice">
+<p id="message" role="status">Loading layout…</p>
+<button id="retry-editor" type="button" hidden>Retry editor</button>
+</div>
 <main class="shell" hidden>
-<p id="message" aria-live="polite"></p><p id="id-error" role="alert"></p>
+<p id="id-error" role="alert"></p>
 <nav class="toolbar" aria-label="Editor views">
 <div class="button-group"><button id="show-layout" aria-pressed="true">Layouts</button>
 <button id="show-cameras" aria-pressed="false">Cameras</button>
@@ -165,7 +172,7 @@ async function call(path, method="GET", body) {
       if (typeof error?.detail === "string" && error.detail) throw Error(error.detail);
     }
     throw Error(response.status === 409 ? "Layout changed on disk. Discard to reload before saving." :
-      response.status === 423 ? "Unlock the display locally to edit." : "Request failed ("+response.status+")");
+      response.status === 423 ? "The display is locked or asleep. Wake it if needed, then unlock it to edit." : "Request failed ("+response.status+")");
   }
   return response.json();
 }
@@ -1330,5 +1337,20 @@ get("#save").onclick = async () => {
   } catch(error) { report(error); }
   finally { get("main").inert = false; }
 };
-call("session").then(session => { csrf = session.csrf; return load(); }).catch(report);
+async function openEditor() {
+  const retry = get("#retry-editor");
+  retry.hidden = true;
+  message.textContent = "Loading layout…";
+  try {
+    const session = await call("session");
+    csrf = session.csrf;
+    await load();
+    message.textContent = "";
+  } catch (error) {
+    report(error);
+    retry.hidden = false;
+  }
+}
+get("#retry-editor").onclick = openEditor;
+openEditor();
 </script></body></html>""".replace("__DECK_MODELS__", json.dumps(DECK_MODELS))
