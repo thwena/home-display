@@ -67,6 +67,8 @@ class Display:
     control_api: bool = True
     cec_device: str = "/dev/cec0"
     remote_unlock: bool = False
+    backgrounds: dict = field(default_factory=dict)
+    live_preview: bool = False
     on_remote_unlock: Callable[[], None] | None = field(default=None, init=False, repr=False)
     sleep_lock_seconds: int = DEFAULT_SLEEP_LOCK_SECONDS
     disabled_since: float | None = field(default=None, init=False)

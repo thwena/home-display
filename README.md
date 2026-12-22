@@ -451,6 +451,26 @@ include `entity_status`. Issue a dedicated token with
 This token only works at `/v1/entity-status`. Home Display only accepts entity
 IDs assigned to widgets and shows `unavailable` after 60 seconds without updates.
 
+## Layout backgrounds and previews
+
+Open **Page background** in the layout editor to choose a solid color or upload
+a JPEG, PNG, or WebP photo. Choose Fill or Fit and set the dim level. Backgrounds
+belong to individual layouts, including the lock page. **Preview layout** renders
+the selected draft at the display's aspect ratio without changing its output.
+Camera tiles in draft previews are placeholders.
+
+To enable snapshots of the active display, turn on **Allow live output snapshots
+for signed-in admins** in the editor and save. Then use **View live output** on
+the management page. Refresh requests a new image. The snapshot uses the current
+lock state when it is captured and shows a black canvas while the display sleeps.
+This setting defaults to off. Draft previews and uploads follow the regular
+unlocked-editor access policy.
+
+Photo uploads are limited to 8 MB and 25 megapixels and are resized to a
+maximum of 1920 pixels on the longest side. The private photo store is in
+the `backgrounds/` directory next to the layout file. Include it in layout
+backups and retain it when moving the layout to a new device.
+
 ## Current weather and forecast
 
 Add **Current weather** or **Weather forecast** in the layout editor and enter

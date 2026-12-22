@@ -4,12 +4,13 @@ from math import cos, sin, tau
 from time import monotonic
 
 from PySide6.QtCore import QPointF, QLineF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from .outputs import Output, OutputController, needs_rotation
+from .backgrounds import image_bytes
 from .metrics import Metrics
 from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action
@@ -25,21 +26,25 @@ CENTER = Qt.AlignmentFlag.AlignCenter
 
 
 class Canvas(QWidget):
-    def __init__(self, display, registry, video, gap):
+    def __init__(self, display, registry, video, gap, *, animate=True):
         super().__init__()
         self.display = display
         self.registry = registry
         self.video = video
         self.gap = gap
         self.orientation = "auto"
+        self.photo_directory = None
+        self.draft_preview = not animate
+        self.photos = {}
         self.metrics = Metrics()
         self.painter = None
         self.now = monotonic()
-        display.on_lock(video.clear)
-        display.on_lock(self.repaint)
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.tick)
-        self.timer.start(50)
+        if animate:
+            display.on_lock(video.clear)
+            display.on_lock(self.repaint)
+            self.timer = QTimer(self)
+            self.timer.timeout.connect(self.tick)
+            self.timer.start(50)
 
     def tick(self):
         self.now = monotonic()
@@ -57,14 +62,57 @@ class Canvas(QWidget):
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        self.painter = painter
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.fillRect(self.rect(), QColor("#000000" if self.display.sleeping else BACKGROUND))
         try:
-            layout_width, layout_height = self.layout_size()
             if needs_rotation(self.orientation, self.width(), self.height()):
                 painter.translate(self.width(), 0)
                 painter.rotate(90)
+            self.paint_scene(painter, *self.layout_size())
+        finally:
+            painter.end()
+
+    def paint_background(self, painter, rect):
+        if self.display.sleeping:
+            painter.fillRect(rect, QColor("#000000"))
+            return
+        settings = self.display.backgrounds.get(self.display.page(), {})
+        painter.fillRect(rect, QColor(settings.get("color", BACKGROUND)))
+        image = settings.get("image")
+        if not image or self.photo_directory is None:
+            return
+        photo = self.photos.get(image)
+        if photo is None:
+            photo = QImage(str(self.photo_directory / (image + ".jpg")))
+            if photo.isNull():
+                return
+            if len(self.photos) >= 6:
+                self.photos.pop(next(iter(self.photos)))
+            self.photos[image] = photo
+        scale = max if settings.get("fit", "fill") == "fill" else min
+        ratio = scale(rect.width() / photo.width(), rect.height() / photo.height())
+        target = QRectF(0, 0, photo.width() * ratio, photo.height() * ratio)
+        target.moveCenter(rect.center())
+        painter.drawImage(target, photo)
+        if settings.get("dim"):
+            painter.fillRect(rect, QColor(0, 0, 0, round(255 * settings["dim"] / 100)))
+
+    def snapshot(self, size):
+        width, height = (max(1, value) for value in size)
+        ratio = min(1, 1280 / max(width, height))
+        image = QImage(max(1, round(width * ratio)), max(1, round(height * ratio)),
+                       QImage.Format.Format_RGB32)
+        painter = QPainter(image)
+        try:
+            painter.scale(image.width() / width, image.height() / height)
+            self.paint_scene(painter, width, height)
+        finally:
+            painter.end()
+        return image_bytes(image)
+
+    def paint_scene(self, painter, layout_width, layout_height):
+        self.painter = painter
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        try:
+            self.paint_background(painter, QRectF(0, 0, layout_width, layout_height))
             diagnostics = self.display.status()["diagnostics"] and self.registry.allows("diagnostics", False)
             for tile in self.display.visible(self.registry):
                 if diagnostics and tile.global_overlay:
@@ -89,7 +137,6 @@ class Canvas(QWidget):
                 self.diagnostics(QRectF(16, 16, min(770, layout_width - 32), 115))
         finally:
             self.painter = None
-            painter.end()
 
     def text(self, rect, value, size, color=TEXT, alignment=CENTER, family=None, minimum_size=10):
         self.painter.setPen(QColor(color))
@@ -691,6 +738,8 @@ class Window(QWidget):
 def run(display, registry, video, options, gap=8, verify=None, bridge=None, controls=None, output=None):
     app = QApplication([])
     window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini", verify, controls)
+    if options.config:
+        window.canvas.photo_directory = options.config.parent / "backgrounds"
     if options.fullscreen and not options.demo:
         blank_cursor = QCursor(Qt.CursorShape.BlankCursor)
         window.setCursor(blank_cursor)
@@ -746,6 +795,24 @@ def run(display, registry, video, options, gap=8, verify=None, bridge=None, cont
             raise
     if bridge:
         bridge.output = controller
+        bridge.snapshot = lambda: window.canvas.snapshot(controller.layout_size())
+
+        def preview(config, page):
+            from .sim import SimVideo
+            from .widgets import builtins
+
+            draft = config.display
+            draft.default = page
+            draft.locked = page == draft.lock_page
+            draft.clock = display.clock
+            draft.entity_states = display.entity_states.copy()
+            draft.weather_temperatures = display.weather_temperatures.copy()
+            draft.weather_forecasts = display.weather_forecasts.copy()
+            canvas = Canvas(draft, builtins(config.disabled), SimVideo([]), config.gap, animate=False)
+            canvas.photo_directory = window.canvas.photo_directory
+            return canvas.snapshot(controller.layout_size())
+
+        bridge.preview = preview
 
     def display_power(enabled):
         if not enabled:

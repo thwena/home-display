@@ -40,6 +40,8 @@ class ConfigReload:
         self.display.web_editor = config.display.web_editor
         self.display.control_api = config.display.control_api
         self.display.remote_unlock = config.display.remote_unlock
+        self.display.backgrounds = config.display.backgrounds
+        self.display.live_preview = config.display.live_preview
         self.display.cec_device = config.display.cec_device
         self.display.sleep_lock_seconds = config.display.sleep_lock_seconds
         self.display.check_sleep_lock()

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action, capabilities
 from .web_theme import WEB_THEME
+from .backgrounds import PHOTO_BYTES, store_photo
 from .modules.tv_cec import CecError, TV_ACTIONS
 from .config import atomic_write
 from .modules import status as module_status
@@ -28,6 +29,8 @@ class Bridge:
     def __init__(self):
         self.output = None
         self.note_editor_save = None
+        self.snapshot = None
+        self.preview = None
         self.queue = Queue(32)
 
     async def call(self, command):
@@ -114,6 +117,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
 
     def status():
         state = display.status()
+        state["live_preview"] = display.web_editor and display.live_preview
         state["capabilities"] = capabilities(display)
         state["uptime_seconds"] = int(monotonic() - started)
         state["modules"] = module_status(display.enabled, display.module_failures)
@@ -132,7 +136,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         return state
 
     def web_features():
-        return {"web_editor": display.web_editor, "control_api": display.control_api}
+        return {"web_editor": display.web_editor, "control_api": display.control_api,
+                "live_preview": display.web_editor and display.live_preview}
 
     def require_control_api():
         if not display.control_api:
@@ -149,7 +154,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         return HTMLResponse(page, headers={
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
-                                       "style-src 'unsafe-inline'; frame-ancestors 'none'",
+                                       "style-src 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'",
         })
 
     @app.get("/v1/oidc/login")
@@ -442,7 +447,7 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         return HTMLResponse(EDITOR, headers={
             "Cache-Control": "no-store",
             "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
-                                       "style-src 'unsafe-inline'; frame-ancestors 'none'",
+                                       "style-src 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'",
         })
 
     async def editor_access(request, write=False):
@@ -474,6 +479,72 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
 
         response.headers["Cache-Control"] = "no-store"
         return await bridge.call(read)
+
+    @app.get("/v1/editor/live")
+    async def live_output(request: Request):
+        _, scope, _, _ = authorize(request)
+        if scope not in {"browser", "browser-admin"}:
+            raise HTTPException(403, "Browser administrator required")
+
+        def capture():
+            if not display.web_editor or not display.live_preview:
+                raise HTTPException(403, "Live output is disabled")
+            if bridge.snapshot is None:
+                raise HTTPException(503, "Display unavailable")
+            return bridge.snapshot()
+
+        return Response(await bridge.call(capture), media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store"})
+
+    @app.post("/v1/editor/photo")
+    async def upload_background(request: Request):
+        await editor_access(request, write=True)
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(content) + len(chunk) > PHOTO_BYTES:
+                raise HTTPException(413, "Photos must be 8 MB or smaller")
+            content.extend(chunk)
+
+        def save_photo():
+            if display.locked or display.sleeping:
+                raise HTTPException(423, "Display locked")
+            try:
+                return store_photo(config_path.parent / "backgrounds", content)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from None
+            except OSError as error:
+                raise HTTPException(503, "Could not save the background photo") from error
+
+        return {"image": await bridge.call(save_photo)}
+
+    @app.post("/v1/editor/preview")
+    async def preview_layout(body: dict, request: Request):
+        import yaml
+        from .config import LayoutValidationError, parse
+
+        await editor_access(request, write=True)
+        try:
+            document = yaml.safe_dump(body["layout"], sort_keys=False)
+            if len(document.encode()) > 262144:
+                raise HTTPException(413, "Layout is too large")
+            config = parse(document, allow_legacy_ids=True)
+            page = body["page"]
+            if not isinstance(page, str) or page not in config.display.pages:
+                raise HTTPException(400, "Unknown layout page")
+        except LayoutValidationError as error:
+            raise HTTPException(400, error.detail) from None
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(400, "Invalid layout document") from None
+
+        def capture():
+            if display.locked or display.sleeping:
+                raise HTTPException(423, "Display locked")
+            if bridge.preview is None:
+                raise HTTPException(503, "Display unavailable")
+            return bridge.preview(config, page)
+
+        return Response(await bridge.call(capture), media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store"})
 
     @app.post("/v1/editor/{operation}")
     async def translate_layout(operation: str, body: dict, request: Request):
@@ -588,6 +659,7 @@ __WEB_THEME__
 #notice{color:#ffddb5;margin:0 0 1rem}
 #notice:empty{display:none}
 #status{white-space:pre-wrap;overflow-wrap:anywhere}
+#live-image{display:block;max-width:100%;max-height:75vh;margin-inline:auto}
 @media(max-width:550px){.shell{width:calc(100% - 1rem)}}
 </style>
 <body>
@@ -606,7 +678,14 @@ __WEB_THEME__
 <button data-action="auto">Auto</button><button data-action="lock">Lock</button>
 <button data-action="diagnostics">Diagnostics</button>
 <button data-action="display.enable" id="wake" hidden>Wake display</button>
+<button id="live-output" type="button" hidden>View live output</button>
 <button id="logout">Sign out</button></section>
+<section id="live-panel" class="panel" hidden aria-label="Live output">
+<div class="toolbar"><button id="refresh-live" type="button">Refresh snapshot</button>
+<button id="close-live" type="button">Close</button></div>
+<p id="live-captured"></p>
+<img id="live-image" alt="Current Home Display output">
+</section>
 <p id="display-state" hidden></p>
 <form id="output" class="panel" hidden>
 <h2>Display output</h2>
@@ -640,12 +719,45 @@ const status = document.querySelector("#status"), layout = document.querySelecto
 const displayState = document.querySelector("#display-state");
 const notice = document.querySelector("#notice");
 const wake = document.querySelector("#wake");
+const liveButton = document.querySelector("#live-output");
+const livePanel = document.querySelector("#live-panel");
+const liveImage = document.querySelector("#live-image");
+let liveUrl = "";
+let canEdit = false;
+function closeLive() {
+  livePanel.hidden = true;
+  liveImage.removeAttribute("src");
+  if (liveUrl) URL.revokeObjectURL(liveUrl);
+  liveUrl = "";
+}
+async function viewLive() {
+  const refresh = document.querySelector("#refresh-live");
+  refresh.disabled = true;
+  liveButton.disabled = true;
+  try {
+    const response = await fetch("/v1/editor/live", {cache:"no-store"});
+    if (!response.ok) throw Error("Live output unavailable (" + response.status + ").");
+    const image = await response.blob();
+    closeLive();
+    liveUrl = URL.createObjectURL(image);
+    liveImage.src = liveUrl;
+    document.querySelector("#live-captured").textContent = "Captured " + new Date().toLocaleTimeString();
+    livePanel.hidden = false;
+    notice.textContent = "";
+  } catch (error) { notice.textContent = error.message; }
+  finally { refresh.disabled = false; liveButton.disabled = false; }
+}
+liveButton.onclick = viewLive;
+document.querySelector("#refresh-live").onclick = viewLive;
+document.querySelector("#close-live").onclick = closeLive;
 let canControl = false;
 function showStatus(data) {
   status.textContent = JSON.stringify(data, null, 2);
   displayState.textContent = data.sleeping ? "Display asleep. Wake it before editing." :
     data.locked ? "Display locked. Unlock it before opening the editor." : "Active layout: " + data.layout;
   wake.hidden = !canControl || !data.sleeping;
+  liveButton.hidden = !canEdit || !data.live_preview;
+  if (liveButton.hidden && !livePanel.hidden) closeLive();
 }
 let csrf, outputReady = false, controlEnabled = false;
 const outputForm = document.querySelector("#output");
@@ -698,7 +810,9 @@ function signedIn(session) {
   document.querySelector("#status-panel").hidden = !controlEnabled;
   outputForm.hidden = !controlEnabled || Boolean(session.role && session.role !== "admin");
   if (document.querySelector("#sso")) document.querySelector("#sso").hidden = true;
-  controls.querySelector("a").hidden = session.web_editor === false || Boolean(session.role && session.role !== "admin");
+  canEdit = session.web_editor !== false && (!session.role || session.role === "admin");
+  liveButton.hidden = !canEdit || !session.live_preview;
+  controls.querySelector("a").hidden = !canEdit;
   if (!controlEnabled || session.role === "viewer") {
     controls.querySelectorAll("[data-action],label").forEach(element => element.hidden = true);
   }
