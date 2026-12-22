@@ -1,4 +1,5 @@
 """One native Qt surface composites every visible widget."""
+from datetime import date
 from math import cos, sin, tau
 from time import monotonic
 
@@ -13,6 +14,7 @@ from .metrics import Metrics
 from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action
 from .modules.tv_cec import CecError, TV_ACTIONS
+from .modules.weather_icons import draw_icon
 from .widgets import ENTITY_ICONS
 
 BACKGROUND = "#10141c"
@@ -131,18 +133,59 @@ class Canvas(QWidget):
                   alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"),
                   minimum_size=1 if percent is not None else 10)
 
-    def weather(self, rect, label, temperature, condition, settings):
+    def weather_appearance(self, rect, settings):
         if "background" in settings:
             self.painter.fillRect(rect, self.color(settings["background"], settings))
         appearance = dict(settings, size_percent=92)
         appearance.pop("background", None)
-        rows = [(text, weight) for text, weight in ((label, 1), (temperature, 2), (condition, 1)) if text]
-        height = rect.height() / sum(weight for _, weight in rows)
-        top = rect.top()
-        for text, weight in rows:
-            row = QRectF(rect.left(), top, rect.width(), height * weight)
-            self.styled_text(row, text, appearance, fit_font=True)
-            top += row.height()
+        return appearance
+
+    def weather(self, rect, label, temperature, condition, state, settings):
+        appearance = self.weather_appearance(rect, settings)
+        foreground = self.color(settings.get("foreground", TEXT), settings)
+        y = rect.top()
+        height = rect.height()
+        if label:
+            self.styled_text(QRectF(rect.left(), y, rect.width(), height * .18), label, appearance, fit_font=True)
+            y += height * .18
+            height *= .82
+        icon_width = min(rect.width() * .42, height)
+        draw_icon(self.painter, QRectF(rect.left(), y, icon_width, height), state, foreground)
+        right = rect.left() + icon_width
+        width = rect.width() - icon_width
+        if temperature:
+            self.styled_text(QRectF(right, y, width, height * .7), temperature, appearance, fit_font=True)
+            y += height * .7
+            height *= .3
+        elif state not in {"unknown", "unavailable"}:
+            self.styled_text(QRectF(right, y, width, height * .65), "—", appearance, fit_font=True)
+            y += height * .65
+            height *= .35
+        self.styled_text(QRectF(right, y, width, height), condition, appearance, fit_font=True)
+
+    def weather_forecast(self, rect, label, days, settings):
+        appearance = self.weather_appearance(rect, settings)
+        if not days:
+            self.styled_text(rect, "Forecast unavailable", appearance, fit_font=True)
+            return
+        foreground = self.color(settings.get("foreground", TEXT), settings)
+        area = QRectF(rect)
+        if label:
+            heading = QRectF(rect.left(), rect.top(), rect.width(), rect.height() * .16)
+            self.styled_text(heading, label, appearance, fit_font=True)
+            area.setTop(heading.bottom())
+        columns = len(days) if area.width() >= area.height() else min(2, len(days))
+        rows = (len(days) + columns - 1) // columns
+        width, height = area.width() / columns, area.height() / rows
+        for index, day in enumerate(days):
+            x = area.left() + (index % columns) * width
+            y = area.top() + (index // columns) * height
+            weekday = date.fromisoformat(day["day"]).strftime("%a")
+            self.styled_text(QRectF(x, y, width, height * .24), weekday, appearance, fit_font=True)
+            draw_icon(self.painter, QRectF(x, y + height * .24, width, height * .48), day["condition"], foreground)
+            temperatures = " / ".join(filter(None, (day["high"], day["low"])))
+            self.styled_text(QRectF(x, y + height * .72, width, height * .28),
+                             temperatures or "—", appearance, fit_font=True)
 
     def entity_status(self, rect, icon, state, label, settings):
         painter = self.painter

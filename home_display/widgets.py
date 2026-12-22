@@ -85,7 +85,12 @@ def draw_weather(canvas, rect, tile):
         "windy-variant": "Windy",
     }.get(state, state.replace("_", " ").replace("-", " ").capitalize())
     temperature = canvas.display.weather_temperature(entity_id)
-    canvas.weather(rect, tile.label, temperature, condition or "Unavailable", tile.settings)
+    canvas.weather(rect, tile.label, temperature, condition or "Unavailable", state, tile.settings)
+
+
+def draw_forecast(canvas, rect, tile):
+    days = canvas.display.weather_forecast(tile.settings["entity_id"])
+    canvas.weather_forecast(rect, tile.label, days, tile.settings)
 
 
 def builtins(disabled=()):
@@ -99,6 +104,7 @@ def builtins(disabled=()):
     ))
     registry.register("entity_status", Widget(draw_entity_status))
     registry.register("weather", Widget(draw_weather, public=True))
+    registry.register("weather_forecast", Widget(draw_forecast, public=True))
     registry.register("camera", Widget(
         render_camera, uses_video=True
     ))
