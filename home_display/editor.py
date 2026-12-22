@@ -2,45 +2,15 @@
 import json
 
 from .modules import DECK_MODELS
+from .web_theme import WEB_THEME
 
 EDITOR = """<!doctype html>
 <html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Home Display layouts</title>
 <style>
-:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#e6e9ff;background:#101222;
---muted:#aeb6d6;--accent:#d7b8eb;--line:#c5b5fd29;--glass:#22223be0;
---panel:linear-gradient(145deg,#ffffff13,#ffffff05),var(--glass);
---primary:linear-gradient(145deg,#c181f0,#8a6cff)}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;min-height:100vh;background:
-radial-gradient(ellipse at 7% 2%,#7133a85c,transparent 36%),
-radial-gradient(ellipse at 88% 12%,#3443ae4d,transparent 42%),
-radial-gradient(ellipse at 80% 98%,#267b8240,transparent 38%),#101222;background-attachment:fixed}
-.shell{width:min(1500px,100% - 2rem);margin-inline:auto}
-header{background:#151429bf;border-bottom:1px solid var(--line);backdrop-filter:blur(24px)}
-.header-inner{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:74px}
-.brand{color:#e8ecff;font-size:1.25rem;font-weight:750;letter-spacing:-.025em;text-decoration:none}
-main{padding-block:clamp(1.25rem,3vw,2.75rem)}
-h1{font-size:clamp(1.25rem,2.5vw,1.75rem);letter-spacing:-.035em;margin:0}
-a{color:var(--accent)}
-button,select,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:.55rem;
-min-height:40px;padding:.5rem .65rem;background:#24243a}
-button{cursor:pointer;background:#ffffff09;box-shadow:inset 0 1px #ffffff0e;font-weight:630}
-button:not(:disabled):hover{background:#ffffff18;border-color:#b59cdc}
-button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:2px solid #d9b1f5;outline-offset:2px}
-#save,#add-widget{background:var(--primary);color:#1d142d;border-color:#d1a7f4;box-shadow:inset 0 1px #fff6}
-#save:not(:disabled):hover,#add-widget:not(:disabled):hover{background:linear-gradient(145deg,#d194f5,#9c80ff)}
+__WEB_THEME__
 nav{justify-content:space-between;padding:.55rem;background:#19192db3;border:1px solid var(--line);border-radius:.9rem}
 nav button[aria-pressed=true]{background:linear-gradient(135deg,#ffffff1b,#a970e535);border-color:#bf9ce876}
-.toolbar,.button-group,.form-footer{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}
-.toolbar{margin-bottom:.65rem}
-label{color:var(--muted)}
-.toolbar label,#geometry label,#clock-settings label{display:inline-flex;align-items:center;gap:.4rem;flex-wrap:wrap}
 .editor-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(18rem,22rem);gap:1rem;align-items:start}
-.panel,details{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:1.1rem;
-padding:clamp(.8rem,2vw,1.25rem);box-shadow:inset 0 1px #ffffff13,0 24px 70px #04061454}
-.panel h2{font-size:.9rem;margin:0 0 .85rem;color:#e8ecff}
 #board{position:relative;aspect-ratio:16/9;touch-action:none;width:100%;margin-inline:auto;
 max-width:min(900px,calc(80vh * var(--layout-ratio,1.7778)));isolation:isolate;overflow:hidden;
 border:1px solid #a58bc94d;border-radius:.65rem;background:#161627;
@@ -78,8 +48,11 @@ button,select,input{font-size:.9rem}.toolbar,.button-group{gap:.4rem}}
 </style>
 <body>
 <header><div class="shell header-inner"><a class="brand" href="/">Home Display</a><h1>Layout editor</h1></div></header>
+<div class="shell" aria-live="polite">
+<p id="message"></p><button id="retry-load" type="button" hidden>Retry loading editor</button>
+</div>
 <main class="shell" hidden>
-<p id="message" aria-live="polite"></p><p id="id-error" role="alert"></p>
+<p id="id-error" role="alert"></p>
 <nav class="toolbar" aria-label="Editor views">
 <div class="button-group"><button id="show-layout" aria-pressed="true">Layouts</button>
 <button id="show-cameras" aria-pressed="false">Cameras</button>
@@ -165,7 +138,9 @@ async function call(path, method="GET", body) {
       if (typeof error?.detail === "string" && error.detail) throw Error(error.detail);
     }
     throw Error(response.status === 409 ? "Layout changed on disk. Discard to reload before saving." :
-      response.status === 423 ? "Unlock the display locally to edit." : "Request failed ("+response.status+")");
+      response.status === 423 ? "Wake and unlock Home Display, then retry. You can use the kiosk PIN or an authorized remote unlock." :
+      response.status === 401 ? "Sign in from the Home Display page, then return to the editor." :
+      "Request failed ("+response.status+")");
   }
   return response.json();
 }
@@ -1330,5 +1305,19 @@ get("#save").onclick = async () => {
   } catch(error) { report(error); }
   finally { get("main").inert = false; }
 };
-call("session").then(session => { csrf = session.csrf; return load(); }).catch(report);
-</script></body></html>""".replace("__DECK_MODELS__", json.dumps(DECK_MODELS))
+async function openEditor() {
+  const retry = get("#retry-load");
+  retry.hidden = true;
+  message.textContent = "";
+  try {
+    const session = await call("session");
+    csrf = session.csrf;
+    await load();
+  } catch (error) {
+    report(error);
+    retry.hidden = false;
+  }
+}
+get("#retry-load").onclick = openEditor;
+openEditor();
+</script></body></html>""".replace("__WEB_THEME__", WEB_THEME).replace("__DECK_MODELS__", json.dumps(DECK_MODELS))

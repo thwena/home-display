@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action, capabilities
+from .web_theme import WEB_THEME
 from .modules.tv_cec import CecError, TV_ACTIONS
 from .config import atomic_write
 from .modules import status as module_status
@@ -138,7 +139,8 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
                                 + ('<form id="login" hidden>' if oidc.console_only_recovery else '<form id="login">'))
         return HTMLResponse(page, headers={
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
+                                       "style-src 'unsafe-inline'; frame-ancestors 'none'",
         })
 
     @app.get("/v1/oidc/login")
@@ -550,19 +552,46 @@ def start(app, port, cert, key, lan_ip=None):
 
 
 PAGE = """<!doctype html>
-<html lang="en"><meta charset="utf-8"><title>Home Display</title>
-<body><h1>Home Display</h1>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Home Display</title>
+<style>
+__WEB_THEME__
+#account{width:min(100%,28rem)}
+#login label,#output label{display:grid;gap:.35rem;min-width:0}
+#login label{margin-bottom:.8rem}
+#login button,#sso,#editor-link,#output button{background:var(--primary);color:#1d142d;border-color:#d1a7f4}
+#sso,#editor-link{display:inline-flex;align-items:center;text-decoration:none;border-radius:.55rem;padding:.6rem .8rem;font-weight:650}
+#sso{margin-bottom:.85rem}
+#management{display:grid;gap:1rem}
+#controls{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
+#controls label{display:flex;align-items:center;gap:.45rem}
+#output-fields,#custom-resolution{display:flex;gap:.75rem;flex-wrap:wrap;align-items:end}
+#display-state{margin:0;color:var(--accent);font-weight:650}
+#notice{color:#ffddb5;margin:0 0 1rem}
+#notice:empty{display:none}
+#status{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:550px){.shell{width:calc(100% - 1rem)}}
+</style>
+<body>
+<header><div class="shell header-inner"><a class="brand" href="/">Home Display</a></div></header>
+<main class="shell">
+<p id="notice" role="status"></p>
+<section id="account" class="panel" aria-label="Sign in">
 <form id="login"><label>Username <input name="username" required autocomplete="username"></label>
 <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
 <button>Sign in</button></form>
-<section id="controls" hidden><a href="/editor">Layout editor</a>
+</section>
+<div id="management" hidden>
+<section id="controls" class="panel"><a id="editor-link" href="/editor">Layout editor</a>
 <label>Layout <input id="layout"></label>
 <button data-action="select">Select</button><button data-action="pin">Pin</button>
 <button data-action="auto">Auto</button><button data-action="lock">Lock</button>
 <button data-action="diagnostics">Diagnostics</button>
+<button data-action="display.enable" id="wake" hidden>Wake display</button>
 <button id="logout">Sign out</button></section>
-<form id="output" hidden>
+<p id="display-state" hidden></p>
+<form id="output" class="panel" hidden>
 <h2>Display output</h2>
+<div id="output-fields">
 <label>Output <select name="kind"><option value="hdmi">HDMI</option>
 <option value="displaylink">DisplayLink</option><option value="ndi">NDI</option></select></label>
 <label>Screen or NDI sender name <input name="target" list="screens" maxlength="120"></label>
@@ -582,11 +611,23 @@ PAGE = """<!doctype html>
 <label>Height <input name="height" type="number" min="200" max="2160" value="720" required disabled></label>
 </span>
 <label>FPS <input name="fps" type="number" min="1" max="30" value="15"></label>
-<button>Apply output</button></form>
-<pre id="status" aria-live="polite"></pre>
+<button>Apply output</button></div></form>
+<details id="status-panel" hidden><summary>Display status details</summary><pre id="status"></pre></details>
+</div>
+</main>
 <script>
 const form = document.querySelector("#login"), controls = document.querySelector("#controls");
 const status = document.querySelector("#status"), layout = document.querySelector("#layout");
+const displayState = document.querySelector("#display-state");
+const notice = document.querySelector("#notice");
+const wake = document.querySelector("#wake");
+let canControl = false;
+function showStatus(data) {
+  status.textContent = JSON.stringify(data, null, 2);
+  displayState.textContent = data.sleeping ? "Display asleep. Wake it before editing." :
+    data.locked ? "Display locked. Unlock it before opening the editor." : "Active layout: " + data.layout;
+  wake.hidden = !canControl || !data.sleeping;
+}
 let csrf, outputReady = false, controlEnabled = false;
 const outputForm = document.querySelector("#output");
 const resolution = document.querySelector("#resolution");
@@ -612,7 +653,7 @@ async function call(path, body) {
 async function refresh() {
   try {
     const data = await call("status");
-    status.textContent = JSON.stringify(data, null, 2);
+    showStatus(data);
     if (data.output) {
       document.querySelector("#screens").replaceChildren(...data.output.screens.map(name => new Option(name)));
       if (!outputReady && data.output.active) {
@@ -625,11 +666,17 @@ async function refresh() {
       }
     }
   }
-  catch (error) { status.textContent = error.message; }
+  catch (error) { displayState.textContent = error.message; }
 }
 function signedIn(session) {
-  csrf = session.csrf; form.hidden = true; controls.hidden = false;
+  csrf = session.csrf;
+  document.querySelector("#account").hidden = true;
+  document.querySelector("#management").hidden = false;
+  notice.textContent = "";
   controlEnabled = session.control_api !== false;
+  canControl = controlEnabled && session.role !== "viewer";
+  displayState.hidden = !controlEnabled;
+  document.querySelector("#status-panel").hidden = !controlEnabled;
   outputForm.hidden = !controlEnabled || Boolean(session.role && session.role !== "admin");
   if (document.querySelector("#sso")) document.querySelector("#sso").hidden = true;
   controls.querySelector("a").hidden = session.web_editor === false || Boolean(session.role && session.role !== "admin");
@@ -641,23 +688,23 @@ function signedIn(session) {
 form.onsubmit = async event => {
   event.preventDefault();
   try { signedIn(await call("login", Object.fromEntries(new FormData(form)))); form.reset(); }
-  catch (error) { status.textContent = error.message; }
+  catch (error) { notice.textContent = error.message; }
 };
 controls.onclick = async event => {
   const action = event.target.dataset.action;
   if (!action) return;
-  try { status.textContent = JSON.stringify(await call("actions", {action, layout:layout.value}), null, 2); }
-  catch (error) { status.textContent = error.message; }
+  try { showStatus(await call("actions", {action, layout:layout.value})); notice.textContent = ""; }
+  catch (error) { notice.textContent = error.message; }
 };
 outputForm.onsubmit = async event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(outputForm));
   if (resolution.value !== "custom") [data.width, data.height] = resolution.value.split("x");
   for (const key of ["width", "height", "fps"]) data[key] = Number(data[key]);
-  try { await call("output", data); await refresh(); }
-  catch (error) { status.textContent = error.message; }
+  try { await call("output", data); await refresh(); notice.textContent = ""; }
+  catch (error) { notice.textContent = error.message; }
 };
 document.querySelector("#logout").onclick = async () => { await call("logout", {}); location.reload(); };
 call("session").then(signedIn).catch(() => {});
 setInterval(() => { if (csrf && controlEnabled) refresh(); }, 3000);
-</script></body></html>"""
+</script></body></html>""".replace("__WEB_THEME__", WEB_THEME)
