@@ -153,7 +153,7 @@ function restore(from,to) {
   documentData = state.layout;
   finish(state.page,state.index);
 }
-const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", weather:"Weather", diagnostics:"Diagnostics"};
+const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", weather:"Current weather", weather_forecast:"Weather forecast", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean)
     .flatMap(step => [step, ...(step.then || [])]));
@@ -256,9 +256,9 @@ function addWidget(original) {
   tile.id = uniqueId(kind);
   if (original && tile.label) tile.label += " copy";
   if (!original && kind === "camera") tile.source = Object.keys(documentData.sources)[0];
-  if (!original && ["entity_status","weather"].includes(kind)) {
-    const example = kind === "weather" ? "weather.home" : "cover.garage_door";
-    const domain = kind === "weather" ? "weather" : "[a-z0-9_]+";
+  if (!original && ["entity_status","weather","weather_forecast"].includes(kind)) {
+    const example = kind !== "entity_status" ? "weather.home" : "cover.garage_door";
+    const domain = kind !== "entity_status" ? "weather" : "[a-z0-9_]+";
     const id = prompt("Home Assistant entity ID (for example "+example+")")?.trim();
     if (!id) return;
     if (!new RegExp("^"+domain+"[.][a-z0-9_]+$").test(id) || id.length > 255)
@@ -482,10 +482,10 @@ function renderClockSettings() {
     return;
   }
   if (tile.kind === "diagnostics") return;
-  if (["entity_status","weather"].includes(tile.kind)) {
+  if (["entity_status","weather","weather_forecast"].includes(tile.kind)) {
     const input = document.createElement("input");
     input.required = true;
-    input.pattern = tile.kind === "weather" ? "weather[.][a-z0-9_]+" : "[a-z0-9_]+[.][a-z0-9_]+";
+    input.pattern = tile.kind !== "entity_status" ? "weather[.][a-z0-9_]+" : "[a-z0-9_]+[.][a-z0-9_]+";
     input.maxLength = 255;
     input.value = settings.entity_id ?? "";
     field("entity_id","Entity ID",input,el => el.value);

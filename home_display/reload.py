@@ -63,6 +63,10 @@ class ConfigReload:
         self.display.entity_states = {
             key: value for key, value in self.display.entity_states.items() if key in allowed_entities
         }
+        forecast_entities = self.display.entity_ids(("weather_forecast",))
+        self.display.weather_forecasts = {
+            key: value for key, value in self.display.weather_forecasts.items() if key in forecast_entities
+        }
         self.display.weather_temperatures = {
             key: value for key, value in self.display.weather_temperatures.items()
             if "weather" in self.display.enabled and key in allowed_entities

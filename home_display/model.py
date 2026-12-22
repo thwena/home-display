@@ -61,6 +61,7 @@ class Display:
     module_failures: dict = field(default_factory=dict)
     content: object = field(default_factory=lambda: Content())
     entity_states: dict = field(default_factory=dict, init=False)
+    weather_forecasts: dict = field(default_factory=dict, init=False)
     weather_temperatures: dict = field(default_factory=dict, init=False)
     web_editor: bool = True
     control_api: bool = True
@@ -71,9 +72,14 @@ class Display:
     disabled_since: float | None = field(default=None, init=False)
     on_display_power: Callable[[bool], None] | None = field(default=None, init=False, repr=False)
 
-    def entity_ids(self):
+    def entity_ids(self, kinds=("entity_status", "weather", "weather_forecast")):
         return {tile.settings["entity_id"] for tiles in self.pages.values()
-                for tile in tiles if tile.kind in {"entity_status", "weather"} and tile.kind in self.enabled}
+                for tile in tiles if tile.kind in kinds and tile.kind in self.enabled}
+
+    def weather_forecast(self, entity_id):
+        if self.entity_state(entity_id) in ("unknown", "unavailable"):
+            return ()
+        return self.weather_forecasts.get(entity_id, ())
 
     def weather_temperature(self, entity_id):
         if self.entity_state(entity_id) in ("unknown", "unavailable"):

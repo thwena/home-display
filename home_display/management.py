@@ -1,4 +1,5 @@
 """Loopback management server whose commands run on the compositor thread."""
+from datetime import date
 import asyncio
 from dataclasses import asdict
 import json
@@ -77,9 +78,17 @@ class ActionSequence(BaseModel):
     steps: list[Action] = Field(min_length=1, max_length=8)
 
 
+class ForecastDay(BaseModel):
+    day: date
+    condition: str = Field(max_length=40)
+    high: str = Field(max_length=24)
+    low: str = Field(default="", max_length=24)
+
+
 class EntityStates(BaseModel):
     states: dict[str, str]
     temperatures: dict[str, str] = Field(default_factory=dict)
+    forecasts: dict[str, list[ForecastDay]] = Field(default_factory=dict)
 
 
 def create_app(display, video, bridge, store, secure=True, config_path=None, oidc=None, output_path=None):
@@ -341,9 +350,10 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
         authorize(request, entity_publish=True)
 
         def targets():
-            if not {"entity_status", "weather"} & display.enabled:
+            if not {"entity_status", "weather", "weather_forecast"} & display.enabled:
                 raise HTTPException(404, "Entity status module disabled")
-            return {"entities": sorted(display.entity_ids())}
+            return {"entities": sorted(display.entity_ids()),
+                    "forecast_entities": sorted(display.entity_ids(("weather_forecast",)))}
 
         return await bridge.call(targets)
 
@@ -360,13 +370,22 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
                        for key, value in body.temperatures.items())):
             raise HTTPException(400, "Invalid weather temperatures")
 
+        if (body.forecasts.keys() - body.states.keys()
+                or any(not key.startswith("weather.") or len(days) > 5 for key, days in body.forecasts.items())):
+            raise HTTPException(400, "Invalid weather forecast")
+
         def publish():
-            if not {"entity_status", "weather"} & display.enabled:
+            if not {"entity_status", "weather", "weather_forecast"} & display.enabled:
                 raise HTTPException(404, "Entity status module disabled")
             accepted = display.entity_ids() & body.states.keys()
             expires = display.clock() + 60
+            forecast_entities = display.entity_ids(("weather_forecast",))
             for entity_id in accepted:
                 display.entity_states[entity_id] = body.states[entity_id], expires
+                if entity_id in forecast_entities:
+                    display.weather_forecasts[entity_id] = [
+                        day.model_dump(mode="json") for day in body.forecasts.get(entity_id, ())
+                    ]
                 display.weather_temperatures.pop(entity_id, None)
                 if "weather" in display.enabled and entity_id in body.temperatures:
                     display.weather_temperatures[entity_id] = body.temperatures[entity_id]

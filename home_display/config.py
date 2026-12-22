@@ -108,7 +108,7 @@ def parse(document, *, allow_legacy_ids=False):
                         raise LayoutValidationError("Invalid entity status icon")
                     if type(tile.settings.get("show_state", True)) is not bool:
                         raise LayoutValidationError("Show state text must be a checkbox setting")
-                if tile.kind == "weather":
+                if tile.kind in {"weather", "weather_forecast"}:
                     entity_id = tile.settings.get("entity_id", "")
                     if (not isinstance(entity_id, str) or len(entity_id) > 255
                             or not re.fullmatch(r"weather\.[a-z0-9_]+", entity_id)):

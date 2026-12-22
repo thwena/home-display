@@ -451,20 +451,21 @@ include `entity_status`. Issue a dedicated token with
 This token only works at `/v1/entity-status`. Home Display only accepts entity
 IDs assigned to widgets and shows `unavailable` after 60 seconds without updates.
 
-## Current weather
+## Current weather and forecast
 
-Add a **Weather** widget in the layout editor and select a Home Assistant
-weather entity ID such as `weather.home`. The widget shows the current
-condition and the temperature in the unit supplied by Home Assistant. It can
-also be placed on the lock page. Enable entity publishing in the Home Display
-HA integration and select that same weather entity. Recent integration
-versions publish the temperature alongside the condition. A publisher that
-only sends entity states still displays the condition.
+Add **Current weather** or **Weather forecast** in the layout editor and enter
+the same Home Assistant weather entity ID, such as `weather.home`. Current
+weather shows a condition icon, temperature, and condition text. The forecast
+shows up to five days with condition icons and provider-supplied high and low
+temperatures. Both can be placed on the lock page.
 
-Weather is its own module. It uses the entity-publishing connection and
-scope, and can run with the generic entity status widget module disabled.
-Include `weather` in any explicit Ansible-managed module list to retain it
-on redeploy. The widget shows Unavailable when HA's data expires.
+Enable entity publishing in the Home Display HA integration and select the
+weather entity there. Use an integration release that sends temperatures and
+daily forecasts. The weather provider must support daily forecasts for the
+forecast widget. The two weather modules can run independently of each other
+and the generic entity status widget. Where Ansible manages the module list,
+include `weather` for current conditions and `weather_forecast` for the forecast.
+The display falls back to Unavailable when its HA feed expires.
 
 ## Display orientation and editor grid
 
