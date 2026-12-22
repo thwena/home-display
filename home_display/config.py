@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from .capabilities import DISPLAY_ACTIONS, EXPIRY_ACTIONS
 from .model import DEFAULT_SLEEP_LOCK_SECONDS, Display, Tile
-from .modules import DECK_MODELS, LEGACY_WEB_MODULES, MODULES
+from .modules import DECK_MODELS, LEGACY_WEB_MODULES, MODULES, TV_ACTIONS
 from .modules.clock import validate as validate_appearance
 from .modules.content import duration
 from .outputs import Output
@@ -274,7 +274,7 @@ def parse(document, *, allow_legacy_ids=False):
                 duration(button["duration"])
             if (not isinstance(button["label"], str) or not 1 <= len(button["label"]) <= 32
                     or action not in {"select", "page", "auto", "pin", "lock", "diagnostics", "fullscreen", "blank",
-                                   "restore", *DISPLAY_ACTIONS, *widget_actions}
+                                   "restore", *DISPLAY_ACTIONS, *TV_ACTIONS, *widget_actions}
                     or action == "select" and button.get("target") not in pages
                     or action == "page" and button.get("target") not in controls
                     or action in widget_actions and not any(
@@ -288,6 +288,9 @@ def parse(document, *, allow_legacy_ids=False):
         sleep_lock_seconds = raw.get("sleep_lock_seconds", DEFAULT_SLEEP_LOCK_SECONDS)
         if type(sleep_lock_seconds) is not int or not 0 <= sleep_lock_seconds <= 86400:
             raise LayoutValidationError("Lock after display disable must be 0 to 86400 seconds")
+        cec_device = raw.get("cec_device", "/dev/cec0")
+        if not isinstance(cec_device, str) or not re.fullmatch(r"/dev/cec[0-9]{1,3}", cec_device):
+            raise LayoutValidationError("CEC device must be a device path such as /dev/cec0")
         remote_unlock = raw.get("remote_unlock", False)
         if type(remote_unlock) is not bool:
             raise LayoutValidationError("Remote unlock must be true or false")
@@ -295,7 +298,7 @@ def parse(document, *, allow_legacy_ids=False):
         return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
                               deck_dials=deck_dials, web_editor="web_editor" in enabled,
                               control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds,
-                              remote_unlock=remote_unlock),
+                              remote_unlock=remote_unlock, cec_device=cec_device),
                       sources, disabled, gap, delay, controls, output)
     except LayoutValidationError:
         raise

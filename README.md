@@ -480,6 +480,31 @@ over HTTPS. This credential is scoped to this endpoint. A successful request
 returns `{"locked":false}`. If the display is asleep, wake it separately
 before unlocking. Use the Home Control room's PIN to authorize the request.
 
+## HDMI-CEC TV controls
+
+Add `tv_cec` to the enabled modules and set `cec_device` at the top level
+of the layout if the connected output uses an adapter other than `/dev/cec0`.
+Use `cec-ctl --list-devices` and the adapter's physical address to identify it.
+Home Display reads the current physical address for each command. The module
+catalog installs Debian's `v4l-utils` package when selected during provisioning.
+The service user needs access to the adapter. On a host where the adapter is
+owned by `root:video`, add the service account to `video` and restart the kiosk
+session so it picks up the group membership.
+
+Send one of these actions to `POST /v1/actions` with a control credential:
+
+| Action | CEC command |
+| --- | --- |
+| `tv.wake` | Image View On |
+| `tv.standby` | Standby |
+| `tv.show_display` | Image View On followed by Active Source |
+
+The actions also work in API sequences and Stream Deck controls. Use
+`tv.show_display` before a camera or announcement action to request the
+input switch first. A successful CEC send does not confirm the TV completed
+the switch. The TV controls are independent of the display privacy lock and
+the `display.enable` and `display.disable` actions.
+
 ## Display standby and auto-lock
 
 Assign **Disable display** to a Stream Deck key, or send a control-authorized

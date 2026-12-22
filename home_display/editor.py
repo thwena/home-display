@@ -654,6 +654,7 @@ let deckPage = "main", deckKey = 0;
 const deckActions = {
   select:"Show layout", page:"Open button page", auto:"Auto", pin:"Pin layout",
   "display.disable":"Disable display", "display.enable":"Enable display",
+  "tv.wake":"Wake TV", "tv.standby":"TV standby", "tv.show_display":"Show Home Display on TV",
   lock:"Lock", diagnostics:"Diagnostics", fullscreen:"Fullscreen", blank:"Blank", restore:"Restore",
   "countdown.start":"Start countdown", "countdown.pause":"Pause countdown",
   "countdown.resume":"Resume countdown", "countdown.stop":"Stop countdown",
@@ -739,7 +740,7 @@ function renderExpiryActions(fields, tile, settings) {
         && (action !== "countdown.start" || widget.settings?.duration > 0)).map(widget => widget.id));
   }
   const actions = Object.entries({...deckActions,wait:"Wait"}).filter(([action]) =>
-    (["select","auto","lock","wait"].includes(action) || /^(announcement|countdown|display)[.]/.test(action))
+    (["select","auto","lock","wait"].includes(action) || /^(announcement|countdown|display|tv)[.]/.test(action))
       && targets(action)?.length !== 0);
   for (const [index, step] of steps.entries()) {
     const row = document.createElement("fieldset");

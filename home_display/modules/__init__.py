@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from importlib.util import find_spec
 
+from .tv_cec import TV_ACTIONS
+
 
 @dataclass(frozen=True)
 class Module:
@@ -28,6 +30,7 @@ LEGACY_WEB_MODULES = frozenset({"web_editor", "control_api"})
 MODULES = {
     "web_editor": Module(),
     "control_api": Module(),
+    "tv_cec": Module(packages=("v4l-utils",), actions=TV_ACTIONS),
     "entity_status": Module("entity_status"),
     "label": Module("label"),
     "date": Module("date", packages=("tzdata",)),

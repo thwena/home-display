@@ -1,9 +1,10 @@
 """Capabilities and module commands shared by local and remote controls."""
-from .modules import MODULES
+from .modules import MODULES, TV_ACTIONS
+from .modules.tv_cec import CecError, send
 
 
 DISPLAY_ACTIONS = ("display.enable", "display.disable")
-EXPIRY_ACTIONS = frozenset({"select", "auto", "lock", "wait", *DISPLAY_ACTIONS, *MODULES["announcements"].actions,
+EXPIRY_ACTIONS = frozenset({"select", "auto", "lock", "wait", *DISPLAY_ACTIONS, *TV_ACTIONS, *MODULES["announcements"].actions,
                             *MODULES["countdown"].actions})
 
 
@@ -18,7 +19,7 @@ def capabilities(display):
         module = MODULES[name]
         if name not in display.module_failures:
             actions.extend(module.actions)
-        if module.actions and name not in display.module_failures:
+        if module.widget and module.actions and name not in display.module_failures:
             widgets[name] = sorted({tile.id for page, tiles in display.pages.items()
                                     if page != display.lock_page for tile in tiles
                                     if tile.kind == module.widget})
@@ -57,6 +58,12 @@ def apply_display_action(display, action):
         display.enable_display()
 
 
+def apply_tv_action(display, action):
+    if "tv_cec" not in display.enabled:
+        raise CecError("The HDMI-CEC module is disabled")
+    send(action, display.cec_device)
+
+
 def apply_expiry_action(display, step):
     action = step["action"]
     if action == "select":
@@ -68,6 +75,8 @@ def apply_expiry_action(display, step):
         display.lock()
     elif action in DISPLAY_ACTIONS:
         apply_display_action(display, action)
+    elif action in TV_ACTIONS:
+        apply_tv_action(display, action)
     elif action.startswith("announcement."):
         apply_content(display, action, step["target"], None, step.get("text"), step.get("expires"),
                       fallback_text="Countdown complete")
