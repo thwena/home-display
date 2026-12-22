@@ -25,7 +25,7 @@ def render(canvas, rect, tile):
         else:
             pattern(canvas, rect, frame, tile.source)
     elif not feed or feed.offline is None:
-        canvas.text(rect, "Connecting…", 23)
+        canvas.text(rect, "Camera preview" if canvas.draft_preview else "Connecting…", 23)
     if feed and feed.offline is not None:
         painter.fillRect(rect, QColor(8, 12, 18, 190))
         last = feed.wall.astimezone().strftime("%H:%M:%S") if feed.wall else "No frame received"

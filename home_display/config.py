@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
+from .backgrounds import validated_backgrounds
 from .capabilities import DISPLAY_ACTIONS, EXPIRY_ACTIONS
 from .model import DEFAULT_SLEEP_LOCK_SECONDS, Display, Tile
 from .modules import DECK_MODELS, LEGACY_WEB_MODULES, MODULES, TV_ACTIONS
@@ -296,6 +297,13 @@ def parse(document, *, allow_legacy_ids=False):
         cec_device = raw.get("cec_device", "/dev/cec0")
         if not isinstance(cec_device, str) or not re.fullmatch(r"/dev/cec[0-9]{1,3}", cec_device):
             raise LayoutValidationError("CEC device must be a device path such as /dev/cec0")
+        try:
+            backgrounds = validated_backgrounds(raw.get("backgrounds", {}), pages)
+        except ValueError as error:
+            raise LayoutValidationError(str(error)) from None
+        live_preview = raw.get("live_preview", False)
+        if type(live_preview) is not bool:
+            raise LayoutValidationError("Live output preview must be true or false")
         remote_unlock = raw.get("remote_unlock", False)
         if type(remote_unlock) is not bool:
             raise LayoutValidationError("Remote unlock must be true or false")
@@ -303,7 +311,8 @@ def parse(document, *, allow_legacy_ids=False):
         return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
                               deck_dials=deck_dials, web_editor="web_editor" in enabled,
                               control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds,
-                              remote_unlock=remote_unlock, cec_device=cec_device),
+                              remote_unlock=remote_unlock, cec_device=cec_device,
+                              backgrounds=backgrounds, live_preview=live_preview),
                       sources, disabled, gap, delay, controls, output)
     except LayoutValidationError:
         raise

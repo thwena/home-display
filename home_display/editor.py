@@ -45,6 +45,14 @@ summary{cursor:pointer;color:var(--accent)}
 @media(max-width:880px){.editor-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:550px){.shell{width:calc(100% - 1rem)}.header-inner{min-height:58px}
 button,select,input{font-size:.9rem}.toolbar,.button-group{gap:.4rem}}
+#background-settings{margin-top:1rem}
+#background-settings label{display:inline-flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+#background-color{width:3.5rem}
+#background-photo{max-width:min(100%,20rem)}
+#preview-dialog{width:min(96vw,1000px);max-height:94vh;color:inherit;background:var(--panel);
+border:1px solid var(--line);border-radius:1rem;padding:1rem}
+#preview-dialog::backdrop{background:#080912cc}
+#preview-image{display:block;max-width:100%;max-height:75vh;margin-inline:auto}
 </style>
 <body>
 <header><div class="shell header-inner"><a class="brand" href="/">Home Display</a><h1>Layout editor</h1></div></header>
@@ -74,7 +82,19 @@ button,select,input{font-size:.9rem}.toolbar,.button-group{gap:.4rem}}
 </select></label>
 <label>Lock after display disable (seconds) <input id="sleep-lock-seconds" type="number" min="0" max="86400" step="1" required></label>
 </div>
-<div id="board" aria-label="Layout geometry preview"></div></div>
+<div class="toolbar"><button id="preview-layout" type="button">Preview layout</button></div>
+<div id="board" aria-label="Layout geometry preview"></div>
+<details id="background-settings">
+<summary>Page background</summary>
+<div class="toolbar">
+<label>Color <input type="color" id="background-color" value="#10141c"></label>
+<label>Photo <input type="file" id="background-photo" accept="image/jpeg,image/png,image/webp"></label>
+<button type="button" id="remove-background">Remove photo</button>
+<label>Fit <select id="background-fit"><option value="fill">Fill</option><option value="fit">Fit</option></select></label>
+<label>Dim <input type="range" id="background-dim" min="0" max="100" value="0"><output id="dim-value">0%</output></label>
+</div>
+</details>
+</div>
 <aside class="panel" aria-label="Widget inspector"><h2>Widget inspector</h2>
 <div class="toolbar" id="selection"><label>Widget <select id="widgets"></select></label>
 <button id="rename-widget">Rename label</button><button id="change-id">Change ID</button><button id="copy-widget">Duplicate widget</button>
@@ -106,6 +126,11 @@ button,select,input{font-size:.9rem}.toolbar,.button-group{gap:.4rem}}
 </section>
 <details><summary>YAML</summary><textarea id="yaml" aria-label="Layout YAML"></textarea>
 <button id="parse">Use YAML</button></details>
+<label><input type="checkbox" id="live-preview"> Allow live output snapshots for signed-in admins</label>
+<dialog id="preview-dialog" aria-label="Layout preview">
+<div class="toolbar"><button id="close-preview" type="button">Close preview</button></div>
+<img id="preview-image" alt="Preview of the selected Home Display layout">
+</dialog>
 <div class="form-footer"><button id="discard">Discard</button><button id="save">Save</button></div>
 </main>
 <script>
@@ -195,7 +220,11 @@ function createPage(duplicate) {
   const tiles = duplicate ? copy(current()) : [];
   const used = new Set(allTiles().map(t => t.id));
   for (const tile of tiles) tile.id = uniqueId(tile.kind,used);
-  checkpoint(); documentData.pages[name] = tiles; finish(name,tiles.length ? 0 : -1);
+  checkpoint(); documentData.pages[name] = tiles;
+  if (duplicate && documentData.backgrounds?.[pages.value]) {
+    documentData.backgrounds[name] = copy(documentData.backgrounds[pages.value]);
+  }
+  finish(name,tiles.length ? 0 : -1);
 }
 get("#new-page").onclick = () => createPage(false);
 get("#copy-page").onclick = () => createPage(true);
@@ -204,6 +233,10 @@ get("#rename-page").onclick = () => {
   if (!name) return;
   checkpoint();
   documentData.pages = Object.fromEntries(Object.entries(documentData.pages).map(([k,v]) => [k===old ? name : k,v]));
+  if (documentData.backgrounds?.[old]) {
+    documentData.backgrounds[name] = documentData.backgrounds[old];
+    delete documentData.backgrounds[old];
+  }
   for (const key of ["default","lock_page"]) if (documentData[key] === old) documentData[key] = name;
   for (const button of controls()) if (button.action === "select" && button.target === old) button.target = name;
   for (const tile of allTiles()) if (tile.settings?.return_layout === old) tile.settings.return_layout = name;
@@ -225,6 +258,7 @@ get("#delete-page").onclick = () => {
   const warning = globalCount ? " This removes "+globalCount+" announcement(s) from all pages." : "";
   if (!confirm("Delete page “"+name+"” and its widgets?"+warning)) return;
   checkpoint(); delete documentData.pages[name];
+  if (documentData.backgrounds) delete documentData.backgrounds[name];
   finish(documentData.default,documentData.pages[documentData.default].length ? 0 : -1);
 };
 get("#default-page").onclick = () => {
@@ -1227,9 +1261,82 @@ sleepLockSeconds.onchange = () => {
   if (!sleepLockSeconds.reportValidity()) return;
   checkpoint(); documentData.sleep_lock_seconds = sleepLockSeconds.valueAsNumber; draw(); syncYaml();
 };
+const backgroundColor = get("#background-color"), backgroundFit = get("#background-fit");
+const backgroundDim = get("#background-dim"), backgroundPhoto = get("#background-photo");
+const removePhoto = get("#remove-background"), livePreview = get("#live-preview");
+const previewDialog = get("#preview-dialog"), previewImage = get("#preview-image");
+let previewUrl = "";
+function updateBackground(fields) {
+  checkpoint();
+  const backgrounds = documentData.backgrounds ??= {};
+  backgrounds[pages.value] = {...backgrounds[pages.value], ...fields};
+  if (!backgrounds[pages.value].image) delete backgrounds[pages.value].image;
+  draw(); syncYaml();
+}
+function renderBackground() {
+  const background = documentData.backgrounds?.[pages.value] ?? {};
+  backgroundColor.value = background.color ?? "#10141c";
+  backgroundFit.value = background.fit ?? "fill";
+  backgroundDim.value = background.dim ?? 0;
+  get("#dim-value").textContent = backgroundDim.value + "%";
+  removePhoto.disabled = !background.image;
+  board.style.backgroundColor = backgroundColor.value;
+  livePreview.checked = documentData.live_preview ?? false;
+}
+backgroundColor.onchange = () => updateBackground({color:backgroundColor.value});
+backgroundFit.onchange = () => updateBackground({fit:backgroundFit.value});
+backgroundDim.oninput = () => { get("#dim-value").textContent = backgroundDim.value + "%"; };
+backgroundDim.onchange = () => updateBackground({dim:backgroundDim.valueAsNumber});
+removePhoto.onclick = () => updateBackground({image:undefined});
+livePreview.onchange = () => {
+  checkpoint(); documentData.live_preview = livePreview.checked; draw(); syncYaml();
+};
+async function imageRequest(path, body, type) {
+  const response = await fetch("/v1/editor/"+path, {
+    method:"POST", cache:"no-store", headers:{"X-CSRF-Token":csrf || "", "Content-Type":type}, body
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw Error(response.status === 423 ? "Wake and unlock Home Display, then retry." :
+      typeof result.detail === "string" ? result.detail : "Request failed ("+response.status+")");
+  }
+  return response;
+}
+backgroundPhoto.onchange = async () => {
+  const photo = backgroundPhoto.files[0];
+  if (!photo) return;
+  const page = pages.value;
+  backgroundPhoto.disabled = true;
+  try {
+    const response = await imageRequest("photo", photo, "application/octet-stream");
+    const result = await response.json();
+    if (page !== pages.value) throw Error("Layout selection changed. Select it again before uploading.");
+    updateBackground({image:result.image});
+    message.textContent = "Photo attached to this draft. Preview layout or save to apply it.";
+  } catch(error) { report(error); }
+  finally { backgroundPhoto.value = ""; backgroundPhoto.disabled = false; }
+};
+get("#preview-layout").onclick = async () => {
+  const button = get("#preview-layout");
+  button.disabled = true;
+  try {
+    const response = await imageRequest("preview", JSON.stringify({layout:documentData,page:pages.value}),
+                                        "application/json");
+    previewUrl = URL.createObjectURL(await response.blob());
+    previewImage.src = previewUrl;
+    previewDialog.showModal();
+  } catch(error) { report(error); }
+  finally { button.disabled = false; }
+};
+get("#close-preview").onclick = () => previewDialog.close();
+previewDialog.onclose = () => {
+  previewImage.removeAttribute("src");
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = "";
+};
 function draw() {
   sleepLockSeconds.value = documentData.sleep_lock_seconds ?? 300;
-  toolbar(); render(); renderGeometry(); renderClockSettings(); renderDeck();
+  toolbar(); renderBackground(); render(); renderGeometry(); renderClockSettings(); renderDeck();
   if (activeView === "cameras") renderCameras();
 }
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
