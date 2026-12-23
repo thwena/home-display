@@ -13,7 +13,7 @@ class Module:
     actions: tuple = ()
 
     def missing(self):
-        return tuple(name for name in self.python if find_spec(name) is None)
+        return tuple(name for name in self.python if find_spec(name.split(".")[0]) is None or find_spec(name) is None)
 
 
 DECK_MODELS = {
@@ -32,6 +32,8 @@ MODULES = {
     "control_api": Module(),
     "tv_cec": Module(packages=("v4l-utils",), actions=TV_ACTIONS),
     "entity_status": Module("entity_status"),
+    "web_page": Module("web_page", ("PySide6.QtWebEngineWidgets",),
+                       ("python3-pyside6.qtwebenginewidgets",)),
     "weather": Module("weather"),
     "weather_forecast": Module("weather_forecast"),
     "label": Module("label"),

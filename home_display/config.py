@@ -87,6 +87,18 @@ def parse(document, *, allow_legacy_ids=False):
                     raise LayoutValidationError("Invalid widget")
                 if not isinstance(tile.settings, dict):
                     raise LayoutValidationError("Invalid widget settings")
+                if tile.kind == "web_page":
+                    address = tile.settings.get("url")
+                    if (not isinstance(address, str) or len(address) > 2048
+                            or "\\" in address
+                            or any(char.isspace() or ord(char) < 32 for char in address)):
+                        raise LayoutValidationError("Web page requires a valid HTTPS URL")
+                    url = urlsplit(address)
+                    if (url.scheme != "https" or not url.hostname or url.username is not None
+                            or url.password is not None):
+                        raise LayoutValidationError("Web page requires a credential-free HTTPS URL")
+                    if type(tile.settings.get("keep_cameras_loaded", False)) is not bool:
+                        raise LayoutValidationError("Keep cameras loaded must be a checkbox setting")
                 if "show_by_default" in tile.settings and (
                     tile.kind != "camera" or type(tile.settings["show_by_default"]) is not bool
                 ):

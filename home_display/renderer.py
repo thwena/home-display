@@ -3,12 +3,13 @@ from datetime import date
 from math import cos, sin, tau
 from time import monotonic
 
-from PySide6.QtCore import QPointF, QLineF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtCore import QCoreApplication, QPointF, QLineF, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut, QTransform
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
+from .modules import MODULES
 from .outputs import Output, OutputController, needs_rotation
 from .backgrounds import image_bytes
 from .metrics import Metrics
@@ -39,7 +40,10 @@ class Canvas(QWidget):
         self.metrics = Metrics()
         self.painter = None
         self.now = monotonic()
+        self.web_views = {}
+        self.previous_camera_keys = set()
         if animate:
+            display.on_lock(self.clear_web_views)
             display.on_lock(video.clear)
             display.on_lock(self.repaint)
             self.timer = QTimer(self)
@@ -52,9 +56,54 @@ class Canvas(QWidget):
         visible = self.display.visible(self.registry)
         wanted = {self.video.key(tile) for tile in visible
                   if self.registry.modules[tile.kind].uses_video}
+        self.update_web_views(visible)
         if not self.display.locked and not self.display.sleeping:
+            if any(tile.kind == "web_page" and tile.settings.get("keep_cameras_loaded") for tile in visible):
+                wanted |= self.previous_camera_keys
+            self.previous_camera_keys = wanted
             self.video.tick(wanted, self.now)
         self.update()
+
+    def clear_web_views(self):
+        self.previous_camera_keys.clear()
+        for _, view in self.web_views.values():
+            view.hide()
+            view.stop()
+            view.deleteLater()
+        self.web_views.clear()
+
+    def update_web_views(self, visible):
+        pages = {tile.id: tile for tile in visible if tile.kind == "web_page"}
+        for widget_id, (address, view) in tuple(self.web_views.items()):
+            if widget_id not in pages or pages[widget_id].settings["url"] != address:
+                view.hide()
+                view.stop()
+                view.deleteLater()
+                del self.web_views[widget_id]
+        if not pages or "web_page" in self.display.module_failures:
+            return
+        try:
+            from PySide6.QtWebEngineWidgets import QWebEngineView
+        except ImportError:
+            self.display.module_failures["web_page"] = "Qt WebEngine is not installed"
+            return
+        width, height = self.layout_size()
+        for tile in pages.values():
+            address = tile.settings["url"]
+            if tile.id not in self.web_views:
+                view = QWebEngineView(self)
+                view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                view.setUrl(QUrl(address))
+                self.web_views[tile.id] = address, view
+            _, view = self.web_views[tile.id]
+            x, y, w, h = tile.rect
+            rect = QRectF(x * width, y * height, w * width, h * height)
+            if needs_rotation(self.orientation, self.width(), self.height()):
+                rect = QTransform().translate(self.width(), 0).rotate(90).mapRect(rect)
+            view.setGeometry(rect.toAlignedRect())
+            view.show()
+            view.raise_()
 
     def layout_size(self):
         width, height = self.width(), self.height()
@@ -736,6 +785,8 @@ class Window(QWidget):
 
 
 def run(display, registry, video, options, gap=8, verify=None, bridge=None, controls=None, output=None):
+    if not MODULES["web_page"].missing():
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication([])
     window = Window(display, registry, video, gap, options.demo, options.streamdeck == "mini", verify, controls)
     if options.config:

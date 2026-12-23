@@ -178,7 +178,7 @@ function restore(from,to) {
   documentData = state.layout;
   finish(state.page,state.index);
 }
-const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", weather:"Current weather", weather_forecast:"Weather forecast", diagnostics:"Diagnostics"};
+const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", weather:"Current weather", weather_forecast:"Weather forecast", web_page:"Web page", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean)
     .flatMap(step => [step, ...(step.then || [])]));
@@ -289,6 +289,12 @@ function addWidget(original) {
   const tile = original ? copy(original) : {kind,settings:{}};
   tile.id = uniqueId(kind);
   if (original && tile.label) tile.label += " copy";
+  if (!original && kind === "web_page") {
+    const url = prompt("HTTPS page URL")?.trim();
+    if (!url) return;
+    if (!url.startsWith("https://")) return report(Error("Enter an HTTPS page URL."));
+    tile.settings.url = url;
+  }
   if (!original && kind === "camera") tile.source = Object.keys(documentData.sources)[0];
   if (!original && ["entity_status","weather","weather_forecast"].includes(kind)) {
     const example = kind !== "entity_status" ? "weather.home" : "cover.garage_door";
@@ -506,6 +512,14 @@ function renderClockSettings() {
     checkpoint(); tile.layer = layer.valueAsNumber; draw(); syncYaml();
   };
   const label = document.createElement("label"); label.append("Layer",layer); fields.append(label);
+  if (tile.kind === "web_page") {
+    const input = document.createElement("input");
+    input.type = "url";
+    input.value = settings.url ?? "";
+    field("url", "HTTPS page URL", input, control => control.value.trim());
+    toggle("keep_cameras_loaded", "Keep previous camera streams loaded", false);
+    return;
+  }
   if (tile.kind === "camera") {
     property("source","Camera source ID",Object.keys(documentData.sources),tile.source);
     property("fit","Fit",["contain","cover"],"contain");
