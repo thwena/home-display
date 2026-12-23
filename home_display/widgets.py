@@ -103,6 +103,8 @@ def builtins(disabled=()):
         draw_clock, public=True
     ))
     registry.register("entity_status", Widget(draw_entity_status))
+    registry.register("web_page", Widget(
+        lambda canvas, rect, tile: canvas.text(rect, tile.label or "Web page", 20)))
     registry.register("weather", Widget(draw_weather, public=True))
     registry.register("weather_forecast", Widget(draw_forecast, public=True))
     registry.register("camera", Widget(
