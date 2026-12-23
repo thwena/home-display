@@ -120,6 +120,11 @@ def parse(document, *, allow_legacy_ids=False):
                     or (tile.global_overlay and name == raw.get("lock_page"))
                 ):
                     raise LayoutValidationError("Global overlays require an unlocked source page")
+                if "emphasis_group" in tile.settings:
+                    group = tile.settings["emphasis_group"]
+                    if (tile.kind != "camera" or not tile.global_overlay
+                            or not isinstance(group, str) or not re.fullmatch(r"[a-z0-9_-]{1,64}", group)):
+                        raise LayoutValidationError("Camera emphasis groups require an all-pages camera and a group ID")
                 if "show_when_locked" in tile.settings and (
                     tile.kind not in {"text", "countdown"} or type(tile.settings["show_when_locked"]) is not bool
                     or (tile.settings["show_when_locked"] and not tile.global_overlay)

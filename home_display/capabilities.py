@@ -35,6 +35,14 @@ def apply_content(display, action, target, seconds, text, expires, *, fallback_t
     if action not in caps["actions"] or target not in caps["widgets"].get(module, ()):
         raise ValueError("Unsupported widget action")
     if module == "camera":
+        if action == "camera.show":
+            cameras = [tile for tiles in display.pages.values() for tile in tiles if tile.kind == "camera"]
+            selected = next(tile for tile in cameras if tile.id == target)
+            group = selected.settings.get("emphasis_group")
+            if group:
+                for tile in cameras:
+                    if tile.id != target and tile.settings.get("emphasis_group") == group:
+                        display.camera_visibility[tile.id] = False
         display.camera_visibility[target] = action == "camera.show"
         return
     candidates = [tile for tile in display.pages[display.page()] if tile.id == target]
