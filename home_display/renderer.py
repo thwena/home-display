@@ -3,8 +3,8 @@ from datetime import date
 from math import cos, sin, tau
 from time import monotonic
 
-from PySide6.QtCore import QCoreApplication, QPointF, QLineF, QRectF, QTransform, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtCore import QCoreApplication, QPointF, QLineF, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut, QTransform
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
