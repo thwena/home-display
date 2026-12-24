@@ -103,6 +103,8 @@ class Display:
     _countdown_view_orders: dict[str, int] = field(default_factory=dict, init=False)
     _lock_callbacks: list = field(default_factory=list, init=False)
     camera_visibility: dict[str, bool] = field(default_factory=dict, init=False)
+    camera_pair: tuple[Tile, ...] = field(default=(), init=False)
+    camera_pair_until: float = field(default=0, init=False)
     pending_sequences: dict = field(default_factory=dict, init=False)
 
     def start_sequence(self, key, steps, apply):
@@ -136,6 +138,7 @@ class Display:
     def lock(self):
         self.locked = self.privacy
         self.reset_rotation()
+        self.camera_pair = ()
         for callback in self._lock_callbacks:
             callback()
 
@@ -292,11 +295,14 @@ class Display:
             and (tile.kind != "camera"
                  or self.camera_visible(tile))
         )
+        if self.camera_pair and self.clock() >= self.camera_pair_until:
+            self.camera_pair = ()
+        pair = self.camera_pair if registry.allows("camera", self.locked) else ()
         overlays = (
             tile for name, tiles in self.pages.items() if name != self.lock_page
-            for tile in tiles if self.overlay_visible(tile, registry)
+            for tile in tiles if self.overlay_visible(tile, registry) and (not pair or tile.kind != "camera")
         )
-        return local + tuple(sorted(overlays, key=lambda tile: tile.layer))
+        return local + tuple(sorted((*overlays, *pair), key=lambda tile: tile.layer))
 
     def finish_countdown(self, countdown_id):
         from .capabilities import apply_expiry_action
