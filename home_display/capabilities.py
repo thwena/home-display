@@ -1,6 +1,9 @@
 """Capabilities and module commands shared by local and remote controls."""
+from dataclasses import replace
+
 from .modules import MODULES, TV_ACTIONS
 from .modules.tv_cec import CecError, send
+from .modules.content import duration
 
 
 DISPLAY_ACTIONS = ("display.enable", "display.disable")
@@ -32,7 +35,28 @@ def apply_content(display, action, target, seconds, text, expires, *, fallback_t
         action.partition(".")[0]
     )
     caps = capabilities(display)
+    if action == "camera.pair" and action in caps["actions"]:
+        ids = [value.strip() for value in target.split(",")]
+        cameras = {tile.id: tile for page, tiles in display.pages.items() if page != display.lock_page
+                   for tile in tiles if tile.kind == "camera"}
+        if len(ids) != 2 or ids[0] == ids[1] or any(value not in cameras for value in ids):
+            raise ValueError("Camera pair requires two distinct camera widget IDs: primary, secondary")
+        hold = duration(expires if expires is not None else 60)
+        slots = ((0, 0, 0.67, 1), (0.67, 0, 0.33, 1))
+        pair = []
+        for widget_id, rect in zip(ids, slots):
+            tile = cameras[widget_id]
+            quality = tile.quality
+            if quality == "auto":
+                quality = "sub" if tile.rect[2] * tile.rect[3] <= .5 else "main"
+            pair.append(replace(tile, rect=rect, layer=95, quality=quality,
+                                settings={**tile.settings, "all_pages": True}))
+        apply_content(display, "camera.hide", "all-emphasis", None, None, None)
+        display.camera_pair = tuple(pair)
+        display.camera_pair_until = display.clock() + hold
+        return
     if action == "camera.hide" and target == "all-emphasis" and action in caps["actions"]:
+        display.camera_pair = ()
         for page, tiles in display.pages.items():
             if page == display.lock_page:
                 continue
@@ -44,6 +68,7 @@ def apply_content(display, action, target, seconds, text, expires, *, fallback_t
         raise ValueError("Unsupported widget action")
     if module == "camera":
         if action == "camera.show":
+            display.camera_pair = ()
             cameras = [tile for tiles in display.pages.values() for tile in tiles if tile.kind == "camera"]
             selected = next(tile for tile in cameras if tile.id == target)
             group = selected.settings.get("emphasis_group")
