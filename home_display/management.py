@@ -71,7 +71,7 @@ class Action(BaseModel):
     mode: str = "manual"
     duration: int = Field(default=30, ge=1, le=86400)
     priority: int = Field(default=0, ge=0, le=100)
-    target: str = Field(default="", max_length=120)
+    target: str = Field(default="", max_length=241)
     seconds: float | None = None
     text: str | None = Field(default=None, max_length=4096)
     expires: float | None = None

@@ -53,6 +53,7 @@ class ConfigReload:
             for tiles in self.display.pages.values() for tile in tiles if tile.kind == "camera"
         }
         self.display.pages = config.display.pages
+        self.display.camera_pair = ()
         self.display.camera_visibility = {
             tile.id: self.display.camera_visibility[tile.id]
             for tiles in self.display.pages.values() for tile in tiles
