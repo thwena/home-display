@@ -332,12 +332,22 @@ def parse(document, *, allow_legacy_ids=False):
         keep_camera_streams_loaded = raw.get("keep_camera_streams_loaded", False)
         if type(keep_camera_streams_loaded) is not bool:
             raise LayoutValidationError("Keep camera streams loaded must be true or false")
+        rotation = raw.get("layout_rotation", [])
+        if not isinstance(rotation, list):
+            raise LayoutValidationError("Layout rotation must be a list")
+        for step in rotation:
+            if (not isinstance(step, dict) or set(step) != {"layout", "seconds"}
+                    or not isinstance(step["layout"], str) or step["layout"] not in pages
+                    or step["layout"] == lock_page or type(step["seconds"]) is not int
+                    or not 1 <= step["seconds"] <= 86400):
+                raise LayoutValidationError("Each rotation step requires an unlocked layout and 1 to 86400 seconds")
         output = Output(**raw.get("output", {}))
         return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
                               deck_dials=deck_dials, web_editor="web_editor" in enabled,
                               control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds,
                               remote_unlock=remote_unlock, cec_device=cec_device,
-                              backgrounds=backgrounds, live_preview=live_preview),
+                              backgrounds=backgrounds, live_preview=live_preview,
+                              layout_rotation=tuple((step['layout'], step['seconds']) for step in rotation)),
                       sources, disabled, gap, delay, controls, output, camera_quality, keep_camera_streams_loaded)
     except LayoutValidationError:
         raise
