@@ -74,6 +74,14 @@ class VideoSlot:
             if not all(Gst.ElementFactory.find(name) for name in ("rtspsrc", "decodebin", "appsink")):
                 raise ValueError("Missing GStreamer RTSP plugins")
             from .gstreamer import Video, load_credentials
-            self.provider = Video(config.sources, load_credentials(credentials), config.release_delay)
+            provider = Video(config.sources, load_credentials(credentials), config.release_delay,
+                             quality=config.camera_quality)
+            if config.keep_camera_streams_loaded:
+                provider.retained_keys = {
+                    provider.key(tile)
+                    for page, tiles in config.display.pages.items() if page != config.display.lock_page
+                    for tile in tiles if tile.kind == "camera"
+                } - {None}
+            self.provider = provider
         except (ImportError, ValueError, OSError):
             config.display.module_failures["camera"] = "Check GStreamer bindings, plugins and credential file"

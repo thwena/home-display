@@ -25,6 +25,8 @@ class Config:
     release_delay: float
     controls: dict
     output: Output
+    camera_quality: str = "widget"
+    keep_camera_streams_loaded: bool = False
 
 
 class LayoutValidationError(ValueError):
@@ -324,13 +326,19 @@ def parse(document, *, allow_legacy_ids=False):
         remote_unlock = raw.get("remote_unlock", False)
         if type(remote_unlock) is not bool:
             raise LayoutValidationError("Remote unlock must be true or false")
+        camera_quality = raw.get("camera_quality", "widget")
+        if camera_quality not in ("widget", "main", "sub"):
+            raise LayoutValidationError("Camera quality must be widget, main or sub")
+        keep_camera_streams_loaded = raw.get("keep_camera_streams_loaded", False)
+        if type(keep_camera_streams_loaded) is not bool:
+            raise LayoutValidationError("Keep camera streams loaded must be true or false")
         output = Output(**raw.get("output", {}))
         return Config(Display(pages, default, lock_page, privacy=privacy, enabled=enabled, deck_model=deck_model,
                               deck_dials=deck_dials, web_editor="web_editor" in enabled,
                               control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds,
                               remote_unlock=remote_unlock, cec_device=cec_device,
                               backgrounds=backgrounds, live_preview=live_preview),
-                      sources, disabled, gap, delay, controls, output)
+                      sources, disabled, gap, delay, controls, output, camera_quality, keep_camera_streams_loaded)
     except LayoutValidationError:
         raise
     except yaml.YAMLError as error:

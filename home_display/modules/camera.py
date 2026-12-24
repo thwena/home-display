@@ -24,6 +24,8 @@ def render(canvas, rect, tile):
             painter.drawImage(target, image)
         else:
             pattern(canvas, rect, frame, tile.source)
+    elif key is None:
+        canvas.text(rect, "Selected stream is not configured", 23)
     elif not feed or feed.offline is None:
         canvas.text(rect, "Camera preview" if canvas.draft_preview else "Connecting…", 23)
     if feed and feed.offline is not None:
