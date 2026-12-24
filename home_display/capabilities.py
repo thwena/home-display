@@ -32,6 +32,14 @@ def apply_content(display, action, target, seconds, text, expires, *, fallback_t
         action.partition(".")[0]
     )
     caps = capabilities(display)
+    if action == "camera.hide" and target == "all-emphasis" and action in caps["actions"]:
+        for page, tiles in display.pages.items():
+            if page == display.lock_page:
+                continue
+            for tile in tiles:
+                if tile.kind == "camera" and (tile.global_overlay or tile.settings.get("emphasis_group")):
+                    display.camera_visibility[tile.id] = False
+        return
     if action not in caps["actions"] or target not in caps["widgets"].get(module, ()):
         raise ValueError("Unsupported widget action")
     if module == "camera":
