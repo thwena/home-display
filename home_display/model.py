@@ -69,6 +69,7 @@ class Display:
     remote_unlock: bool = False
     backgrounds: dict = field(default_factory=dict)
     live_preview: bool = False
+    layout_rotation: tuple[tuple[str, int], ...] = ()
     on_remote_unlock: Callable[[], None] | None = field(default=None, init=False, repr=False)
     sleep_lock_seconds: int = DEFAULT_SLEEP_LOCK_SECONDS
     disabled_since: float | None = field(default=None, init=False)
@@ -96,6 +97,8 @@ class Display:
         self.locked = self.privacy
     requests: dict[str, Request] = field(default_factory=dict, init=False)
     _order: int = field(default=0, init=False)
+    _rotation_index: int = field(default=0, init=False)
+    _rotation_deadline: float | None = field(default=None, init=False)
     _save_pin: object = field(default=None, init=False)
     _countdown_view_orders: dict[str, int] = field(default_factory=dict, init=False)
     _lock_callbacks: list = field(default_factory=list, init=False)
@@ -132,6 +135,7 @@ class Display:
 
     def lock(self):
         self.locked = self.privacy
+        self.reset_rotation()
         for callback in self._lock_callbacks:
             callback()
 
@@ -139,6 +143,7 @@ class Display:
         if self.disabled_since is None:
             self.disabled_since = self.clock()
         self.sleeping = True
+        self._rotation_deadline = None
         self.check_sleep_lock()
         if self.on_display_power:
             self.on_display_power(False)
@@ -207,6 +212,7 @@ class Display:
         self.select("pin", page, mode="pinned")
 
     def resume(self):
+        self.reset_rotation()
         self._countdown_view_orders.clear()
         if self._save_pin:
             self._save_pin(None)
@@ -222,11 +228,27 @@ class Display:
         return max(self.requests.values(),
                    key=lambda req: (PRIORITY[req.mode], req.priority, req.order), default=None)
 
+    def reset_rotation(self):
+        self._rotation_index = 0
+        self._rotation_deadline = None
+
     def page(self):
         if self.locked and self.lock_page is not None:
             return self.lock_page
         active = self.active()
-        return active.page if active else self.default
+        if active:
+            self._rotation_deadline = None
+            return active.page
+        if not self.layout_rotation or self.locked or self.sleeping:
+            return self.default
+        now = self.clock()
+        if self._rotation_deadline is not None and now >= self._rotation_deadline:
+            self._rotation_index = (self._rotation_index + 1) % len(self.layout_rotation)
+            self._rotation_deadline = None
+        layout, seconds = self.layout_rotation[self._rotation_index]
+        if self._rotation_deadline is None:
+            self._rotation_deadline = now + seconds
+        return layout
 
     def track_countdown_view(self, target):
         self._countdown_view_orders[target] = self._order
