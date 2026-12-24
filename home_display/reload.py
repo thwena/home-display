@@ -60,6 +60,9 @@ class ConfigReload:
             and previous_cameras.get(tile.id) == (tile.source, tile.camera_visible_by_default)
         } if "camera" in self.display.enabled else {}
         self.display.default = config.display.default
+        if self.display.layout_rotation != config.display.layout_rotation:
+            self.display.layout_rotation = config.display.layout_rotation
+            self.display.reset_rotation()
         self.display.lock_page = config.display.lock_page
         allowed_entities = self.display.entity_ids()
         self.display.entity_states = {
