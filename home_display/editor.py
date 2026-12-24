@@ -84,6 +84,11 @@ border:1px solid var(--line);border-radius:1rem;padding:1rem}
 </div>
 <div class="toolbar"><button id="preview-layout" type="button">Preview layout</button></div>
 <div id="board" aria-label="Layout geometry preview"></div>
+<details id="rotation-settings">
+<summary>Layout rotation</summary>
+<div id="rotation-steps"></div>
+<button id="add-rotation-step" type="button">Add rotation step</button>
+</details>
 <details id="background-settings">
 <summary>Page background</summary>
 <div class="toolbar">
@@ -520,6 +525,7 @@ function renderClockSettings() {
     input.value = settings.url ?? "";
     field("url", "HTTPS page URL", input, control => control.value.trim());
     toggle("keep_cameras_loaded", "Keep previous camera streams loaded", false);
+    toggle("keep_loaded", "Keep page loaded when hidden", true);
     return;
   }
   if (tile.kind === "camera") {
@@ -1289,6 +1295,66 @@ function updateBackground(fields) {
   if (!backgrounds[pages.value].image) delete backgrounds[pages.value].image;
   draw(); syncYaml();
 }
+function renderRotation() {
+  const layouts = Object.keys(documentData.pages).filter(name => name !== documentData.lock_page);
+  const steps = documentData.layout_rotation || [];
+  const container = get("#rotation-steps");
+  const add = get("#add-rotation-step");
+  function change(update) {
+    checkpoint();
+    const next = copy(steps);
+    update(next);
+    documentData.layout_rotation = next;
+    renderRotation();
+    syncYaml();
+  }
+  function button(text, disabled, handler) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.textContent = text;
+    item.disabled = disabled;
+    item.onclick = handler;
+    return item;
+  }
+  container.replaceChildren();
+  steps.forEach((step, index) => {
+    const row = document.createElement("div");
+    const layout = document.createElement("select");
+    layout.setAttribute("aria-label", "Layout for step " + (index + 1));
+    layout.replaceChildren(...layouts.map(name => new Option(name, name)));
+    layout.value = step.layout;
+    layout.onchange = () => change(next => { next[index].layout = layout.value; });
+    const seconds = document.createElement("input");
+    seconds.type = "number";
+    seconds.min = 1;
+    seconds.max = 86400;
+    seconds.value = step.seconds;
+    seconds.setAttribute("aria-label", "Seconds for step " + (index + 1));
+    seconds.onchange = () => {
+      if (!seconds.value || !seconds.checkValidity()) {
+        seconds.value = step.seconds;
+        return;
+      }
+      change(next => { next[index].seconds = seconds.valueAsNumber; });
+    };
+    const move = direction => change(next => {
+      const other = index + direction;
+      [next[index], next[other]] = [next[other], next[index]];
+    });
+    const timing = document.createElement("label");
+    timing.append("Seconds ", seconds);
+    row.append(layout, timing, button("Move up", index === 0, () => move(-1)),
+      button("Move down", index === steps.length - 1, () => move(1)),
+      button("Remove", false, () => change(next => next.splice(index, 1))));
+    container.append(row);
+  });
+  add.disabled = layouts.length === 0;
+  add.onclick = () => change(next => next.push({
+    layout: layouts.find(name => !steps.some(step => step.layout === name)) || layouts[0],
+    seconds: 30
+  }));
+}
+
 function renderBackground() {
   const background = documentData.backgrounds?.[pages.value] ?? {};
   backgroundColor.value = background.color ?? "#10141c";
@@ -1352,7 +1418,7 @@ previewDialog.onclose = () => {
 };
 function draw() {
   sleepLockSeconds.value = documentData.sleep_lock_seconds ?? 300;
-  toolbar(); renderBackground(); render(); renderGeometry(); renderClockSettings(); renderDeck();
+  toolbar(); renderRotation(); renderBackground(); render(); renderGeometry(); renderClockSettings(); renderDeck();
   if (activeView === "cameras") renderCameras();
 }
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));

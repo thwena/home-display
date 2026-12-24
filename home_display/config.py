@@ -99,6 +99,8 @@ def parse(document, *, allow_legacy_ids=False):
                     if (url.scheme != "https" or not url.hostname or url.username is not None
                             or url.password is not None):
                         raise LayoutValidationError("Web page requires a credential-free HTTPS URL")
+                    if type(tile.settings.get("keep_loaded", True)) is not bool:
+                        raise LayoutValidationError("Keep web page loaded must be a checkbox setting")
                     if type(tile.settings.get("keep_cameras_loaded", False)) is not bool:
                         raise LayoutValidationError("Keep cameras loaded must be a checkbox setting")
                 if "show_by_default" in tile.settings and (

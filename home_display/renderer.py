@@ -74,12 +74,26 @@ class Canvas(QWidget):
 
     def update_web_views(self, visible):
         pages = {tile.id: tile for tile in visible if tile.kind == "web_page"}
+        camera_emphasis = any(tile.kind == "camera" and
+                              (tile.global_overlay or tile.settings.get("emphasis_group"))
+                              for tile in visible)
+        retained = {
+            tile.id: tile.settings["url"]
+            for page, tiles in self.display.pages.items() if page != self.display.lock_page
+            for tile in tiles if tile.kind == "web_page" and tile.settings.get("keep_loaded", True)
+            and self.registry.allows(tile.kind, self.display.locked)
+        }
+        retained.update((tile.id, tile.settings["url"]) for tile in pages.values())
         for widget_id, (address, view) in tuple(self.web_views.items()):
-            if widget_id not in pages or pages[widget_id].settings["url"] != address:
+            if retained.get(widget_id) != address:
                 view.hide()
                 view.stop()
                 view.deleteLater()
                 del self.web_views[widget_id]
+            elif widget_id not in pages or camera_emphasis:
+                view.hide()
+        if camera_emphasis:
+            return
         if not pages or "web_page" in self.display.module_failures:
             return
         try:
