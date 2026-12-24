@@ -238,6 +238,7 @@ get("#rename-page").onclick = () => {
     delete documentData.backgrounds[old];
   }
   for (const key of ["default","lock_page"]) if (documentData[key] === old) documentData[key] = name;
+  for (const step of documentData.layout_rotation || []) if (step.layout === old) step.layout = name;
   for (const button of controls()) if (button.action === "select" && button.target === old) button.target = name;
   for (const tile of allTiles()) if (tile.settings?.return_layout === old) tile.settings.return_layout = name;
   finish(name,selected);
@@ -258,6 +259,7 @@ get("#delete-page").onclick = () => {
   const warning = globalCount ? " This removes "+globalCount+" announcement(s) from all pages." : "";
   if (!confirm("Delete page “"+name+"” and its widgets?"+warning)) return;
   checkpoint(); delete documentData.pages[name];
+  if (documentData.layout_rotation) documentData.layout_rotation = documentData.layout_rotation.filter(step => step.layout !== name);
   if (documentData.backgrounds) delete documentData.backgrounds[name];
   finish(documentData.default,documentData.pages[documentData.default].length ? 0 : -1);
 };
