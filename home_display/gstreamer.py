@@ -137,10 +137,12 @@ class Worker:
 
 
 class Video:
-    def __init__(self, sources, credentials, release_delay):
+    def __init__(self, sources, credentials, release_delay, *, quality="widget"):
         self.sources = sources
         self.credentials = credentials
         self.release_delay = release_delay
+        self.quality = quality
+        self.retained_keys = set()
         self.feeds = {}
         self.workers = {}
         self.last_used = {}
@@ -148,6 +150,8 @@ class Video:
 
     def key(self, tile):
         streams = self.sources[tile.source]
+        if self.quality != "widget":
+            return (tile.source, self.quality) if self.quality in streams else None
         quality = tile.quality
         if quality == "auto":
             quality = "sub" if tile.rect[2] * tile.rect[3] <= .5 else "main"
@@ -167,6 +171,7 @@ class Video:
 
     def tick(self, wanted, now):
         self.retiring = [worker for worker in self.retiring if worker.thread.is_alive()]
+        wanted = (set(wanted) | self.retained_keys) - {None}
         for key in wanted:
             self.last_used[key] = now
             if key not in self.workers:
