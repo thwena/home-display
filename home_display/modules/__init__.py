@@ -42,7 +42,7 @@ MODULES = {
     "camera": Module("camera", ("gi",), (
         "python3-gi", "gir1.2-gstreamer-1.0", "gir1.2-gst-plugins-base-1.0",
         "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-libav",
-    ), actions=("camera.show", "camera.hide")),
+    ), actions=("camera.show", "camera.hide", "camera.pair")),
     "streamdeck": Module(None, ("StreamDeck", "PIL"), ("libhidapi-libusb0", "python3-pil", "python3-elgato-streamdeck")),
     "diagnostics": Module("diagnostics"),
     "countdown": Module("countdown", actions=(
