@@ -12,6 +12,8 @@ class CecError(ValueError):
 
 
 def send(action, device):
+    if action not in TV_ACTIONS:
+        raise CecError("Unknown HDMI-CEC action")
     deadline = monotonic() + 1.7
 
     def command(*options):
