@@ -13,7 +13,7 @@ from .modules import MODULES
 from .outputs import Output, OutputController, needs_rotation
 from .backgrounds import image_bytes
 from .metrics import Metrics
-from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
+from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions, hand_styles
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action
 from .modules.tv_cec import CecError, TV_ACTIONS
 from .modules.weather_icons import draw_icon
@@ -214,11 +214,28 @@ class Canvas(QWidget):
         return QColor.fromRgbF(color.redF() * brightness, color.greenF() * brightness,
                                color.blueF() * brightness)
 
-    def styled_text(self, rect, value, settings, *, size=None, fit_font=False):
+    def styled_text(self, rect, value, settings, *, size=None, fit_font=False, wrap=False):
         if "background" in settings:
             self.painter.fillRect(rect, self.color(settings["background"], settings))
         alignment = {"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight,
                      "center": Qt.AlignmentFlag.AlignHCenter}[settings.get("alignment", "center")]
+        alignment |= Qt.AlignmentFlag.AlignVCenter
+        if wrap:
+            flags = alignment.value | Qt.TextFlag.TextWordWrap.value
+            font = QFont(settings["font"]) if settings.get("font") else QFont()
+            size = size if size is not None else settings.get("size", rect.height() * .7)
+            lower, upper = 1, max(1, round(size))
+            while lower < upper:
+                candidate = (lower + upper + 1) // 2
+                font.setPixelSize(candidate)
+                bounds = QFontMetricsF(font).boundingRect(rect, flags, value)
+                if bounds.width() <= rect.width() and bounds.height() <= rect.height():
+                    lower = candidate
+                else:
+                    upper = candidate - 1
+            self.text(rect, value, lower, self.color(settings.get("foreground", TEXT), settings),
+                      flags, settings.get("font"), minimum_size=1)
+            return
         limit = min(rect.height() * .7, rect.width() * 1.5 / max(2, len(value)))
         size = size if size is not None else settings.get("size", limit)
         percent = settings.get("size_percent") if fit_font else None
@@ -240,7 +257,7 @@ class Canvas(QWidget):
                     upper = candidate - 1
             limit = lower
         self.text(rect, value, min(size, limit), self.color(settings.get("foreground", TEXT), settings),
-                  alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"),
+                  alignment, settings.get("font"),
                   minimum_size=1 if percent is not None else 10)
 
     def weather_appearance(self, rect, settings):
@@ -511,7 +528,7 @@ class Canvas(QWidget):
                         painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
                     painter.rotate(360 / marks)
             dimensions = hand_dimensions(settings)
-            hand_style = settings.get("hand_style", "bars")
+            styles = hand_styles(settings)
             foreground = settings.get("foreground", TEXT)
             hand_colors = (
                 self.color(settings.get("hour_color", foreground), settings),
@@ -522,7 +539,8 @@ class Canvas(QWidget):
                 painter.save()
                 painter.rotate(angle)
                 second = classic and index == 2
-                if index == 2 or hand_style == "bars":
+                hand_style = styles[index]
+                if hand_style == "bars":
                     pen = QPen(hand_colors[index], max(1, radius * width))
                     if classic:
                         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -532,11 +550,23 @@ class Canvas(QWidget):
                 else:
                     painter.setPen(Qt.PenStyle.NoPen)
                     painter.setBrush(hand_colors[index])
-                    painter.drawPath(self.analog_hand_shape(hand_style, radius * length, radius * width))
+                    hand_length, hand_width = radius * length, radius * width
+                    painter.drawPath(self.analog_hand_shape(hand_style, hand_length, hand_width))
+                    if hand_style in ("beveled-blade", "inlaid-sword"):
+                        base = hand_colors[index]
+                        if base.lightness() < 140:
+                            components = (base.redF(), base.greenF(), base.blueF())
+                            accent = QColor.fromRgbF(*(0.24 + value * 0.76 for value in components))
+                        else:
+                            accent = base.darker(140)
+                        painter.setBrush(accent)
+                        painter.drawPath(self.analog_hand_detail(hand_style, hand_length, hand_width))
                 painter.restore()
             hub = max(1.5, radius * (.035 if classic else .05))
-            if hand_style == "bars" and not classic:
-                hub = max(hub, radius * max(width for _, width in dimensions[:len(hands)]) * .71)
+            if not classic:
+                bar_width = max((width for (_, width), style in zip(dimensions[:len(hands)], styles)
+                                 if style == "bars"), default=0)
+                hub = max(hub, radius * bar_width * .71)
             painter.setPen(Qt.PenStyle.NoPen)
             hub_color = hand_colors[0]
             if classic:
@@ -553,6 +583,15 @@ class Canvas(QWidget):
     @staticmethod
     def analog_hand_shape(style, length, width):
         path = QPainterPath()
+        if style == "beveled-blade":
+            return Canvas.hand_polygon(((-width * .5, length * .15), (-width * .5, 0),
+                                        (0, -length), (width * .5, 0),
+                                        (width * .5, length * .15), (0, length * .19)))
+        if style == "inlaid-sword":
+            return Canvas.hand_polygon(((-width * .19, 0), (-width * .47, -length * .15),
+                                        (-width * .48, -length * .76), (0, -length),
+                                        (width * .48, -length * .76), (width * .47, -length * .15),
+                                        (width * .19, 0)))
         stem = width * .18
         path.moveTo(-stem, 0)
         if style == "diamond":
@@ -574,6 +613,23 @@ class Canvas(QWidget):
         path.closeSubpath()
         return path
 
+    @staticmethod
+    def hand_polygon(points):
+        path = QPainterPath()
+        path.moveTo(*points[0])
+        for point in points[1:]:
+            path.lineTo(*point)
+        path.closeSubpath()
+        return path
+
+    @staticmethod
+    def analog_hand_detail(style, length, width):
+        if style == "beveled-blade":
+            return Canvas.hand_polygon(((0, length * .19), (-width * .5, length * .15),
+                                        (-width * .5, 0), (0, -length)))
+        return Canvas.hand_polygon(((-width * .25, -length * .18), (-width * .25, -length * .76),
+                                    (width * .25, -length * .76), (width * .25, -length * .18)))
+
     def countdown(self, rect, tile):
         timer = self.display.content.timers.get(tile.id)
         settings = dict(tile.settings)
@@ -592,7 +648,7 @@ class Canvas(QWidget):
         value = self.display.content.text(tile.id, tile.settings.get("text", ""))
         if tile.settings.get("flash", False) and self.now * tile.settings.get("flash_speed", 1) % 1 >= 0.5:
             value = ""
-        self.styled_text(rect, value, tile.settings)
+        self.styled_text(rect, value, tile.settings, wrap=True)
 
     def diagnostics(self, rect):
         self.painter.fillRect(rect, QColor(8, 12, 18, 230))
