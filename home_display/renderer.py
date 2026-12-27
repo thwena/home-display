@@ -536,8 +536,13 @@ class Canvas(QWidget):
                     hand_length, hand_width = radius * length, radius * width
                     painter.drawPath(self.analog_hand_shape(hand_style, hand_length, hand_width))
                     if hand_style in ("beveled-blade", "inlaid-sword"):
-                        painter.setBrush(hand_colors[index].lighter(145) if hand_colors[index].lightness() < 140
-                                         else hand_colors[index].darker(140))
+                        base = hand_colors[index]
+                        if base.lightness() < 140:
+                            components = (base.redF(), base.greenF(), base.blueF())
+                            accent = QColor.fromRgbF(*(0.24 + value * 0.76 for value in components))
+                        else:
+                            accent = base.darker(140)
+                        painter.setBrush(accent)
                         painter.drawPath(self.analog_hand_detail(hand_style, hand_length, hand_width))
                 painter.restore()
             hub = max(1.5, radius * (.035 if classic else .05))
