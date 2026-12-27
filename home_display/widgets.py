@@ -115,6 +115,6 @@ def builtins(disabled=()):
     ))
     registry.register("countdown", Widget(lambda canvas, rect, tile: canvas.countdown(rect, tile), public=True))
     registry.register("label", Widget(lambda canvas, rect, tile: canvas.styled_text(
-        rect, tile.settings.get("text", ""), tile.settings), public=True))
+        rect, tile.settings.get("text", ""), tile.settings, wrap=True), public=True))
     registry.register("text", Widget(lambda canvas, rect, tile: canvas.announcement(rect, tile), public=True))
     return registry

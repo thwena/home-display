@@ -48,6 +48,16 @@ def digital_parts(value):
 HANDS = ("hour", "minute", "second")
 
 
+HAND_STYLES = ("bars", "spade", "diamond", "beveled-blade", "inlaid-sword")
+HAND_STYLE_KEYS = ("hour_hand_style", "minute_hand_style", "second_hand_style")
+
+
+def hand_styles(settings):
+    shared = settings.get("hand_style", "bars")
+    return tuple(settings.get(key, default)
+                 for key, default in zip(HAND_STYLE_KEYS, (shared, shared, "bars")))
+
+
 def hand_dimensions(settings):
     """Return each hand's length and thickness as fractions of the dial radius."""
     classic = settings.get("face") == "classic"
@@ -91,7 +101,7 @@ def validate(settings):
         value = settings["size_percent"]
         if type(value) not in (int, float) or not isfinite(value) or not 1 <= value <= 100:
             raise ValueError("Clock size_percent must be between 1 and 100")
-    if settings.get("hand_style", "bars") not in ("bars", "spade", "diamond"):
+    if any(settings.get(key, "bars") not in HAND_STYLES for key in ("hand_style", *HAND_STYLE_KEYS)):
         raise ValueError("Unknown analog clock hand style")
     if settings.get("face", "ticks") not in ("ticks", "numbers", "railway", "minimal", "classic",
                                             "quarter-numbers", "quarter-diamonds"):
