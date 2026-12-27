@@ -214,11 +214,28 @@ class Canvas(QWidget):
         return QColor.fromRgbF(color.redF() * brightness, color.greenF() * brightness,
                                color.blueF() * brightness)
 
-    def styled_text(self, rect, value, settings, *, size=None, fit_font=False):
+    def styled_text(self, rect, value, settings, *, size=None, fit_font=False, wrap=False):
         if "background" in settings:
             self.painter.fillRect(rect, self.color(settings["background"], settings))
         alignment = {"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight,
                      "center": Qt.AlignmentFlag.AlignHCenter}[settings.get("alignment", "center")]
+        alignment |= Qt.AlignmentFlag.AlignVCenter
+        if wrap:
+            flags = alignment.value | Qt.TextFlag.TextWordWrap.value
+            font = QFont(settings["font"]) if settings.get("font") else QFont()
+            size = size if size is not None else settings.get("size", rect.height() * .7)
+            lower, upper = 1, max(1, round(size))
+            while lower < upper:
+                candidate = (lower + upper + 1) // 2
+                font.setPixelSize(candidate)
+                bounds = QFontMetricsF(font).boundingRect(rect, flags, value)
+                if bounds.width() <= rect.width() and bounds.height() <= rect.height():
+                    lower = candidate
+                else:
+                    upper = candidate - 1
+            self.text(rect, value, lower, self.color(settings.get("foreground", TEXT), settings),
+                      flags, settings.get("font"), minimum_size=1)
+            return
         limit = min(rect.height() * .7, rect.width() * 1.5 / max(2, len(value)))
         size = size if size is not None else settings.get("size", limit)
         percent = settings.get("size_percent") if fit_font else None
@@ -240,7 +257,7 @@ class Canvas(QWidget):
                     upper = candidate - 1
             limit = lower
         self.text(rect, value, min(size, limit), self.color(settings.get("foreground", TEXT), settings),
-                  alignment | Qt.AlignmentFlag.AlignVCenter, settings.get("font"),
+                  alignment, settings.get("font"),
                   minimum_size=1 if percent is not None else 10)
 
     def weather_appearance(self, rect, settings):
@@ -631,7 +648,7 @@ class Canvas(QWidget):
         value = self.display.content.text(tile.id, tile.settings.get("text", ""))
         if tile.settings.get("flash", False) and self.now * tile.settings.get("flash_speed", 1) % 1 >= 0.5:
             value = ""
-        self.styled_text(rect, value, tile.settings)
+        self.styled_text(rect, value, tile.settings, wrap=True)
 
     def diagnostics(self, rect):
         self.painter.fillRect(rect, QColor(8, 12, 18, 230))
