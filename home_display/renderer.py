@@ -13,7 +13,7 @@ from .modules import MODULES
 from .outputs import Output, OutputController, needs_rotation
 from .backgrounds import image_bytes
 from .metrics import Metrics
-from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions
+from .modules.clock import DIGITAL_COLORS, digital_parts, hand_dimensions, hand_styles
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action
 from .modules.tv_cec import CecError, TV_ACTIONS
 from .modules.weather_icons import draw_icon
@@ -511,7 +511,7 @@ class Canvas(QWidget):
                         painter.drawLine(QLineF(0, -radius * inner, 0, -radius * .97))
                     painter.rotate(360 / marks)
             dimensions = hand_dimensions(settings)
-            hand_style = settings.get("hand_style", "bars")
+            styles = hand_styles(settings)
             foreground = settings.get("foreground", TEXT)
             hand_colors = (
                 self.color(settings.get("hour_color", foreground), settings),
@@ -522,7 +522,8 @@ class Canvas(QWidget):
                 painter.save()
                 painter.rotate(angle)
                 second = classic and index == 2
-                if index == 2 or hand_style == "bars":
+                hand_style = styles[index]
+                if hand_style == "bars":
                     pen = QPen(hand_colors[index], max(1, radius * width))
                     if classic:
                         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -532,11 +533,18 @@ class Canvas(QWidget):
                 else:
                     painter.setPen(Qt.PenStyle.NoPen)
                     painter.setBrush(hand_colors[index])
-                    painter.drawPath(self.analog_hand_shape(hand_style, radius * length, radius * width))
+                    hand_length, hand_width = radius * length, radius * width
+                    painter.drawPath(self.analog_hand_shape(hand_style, hand_length, hand_width))
+                    if hand_style in ("beveled-blade", "inlaid-sword"):
+                        painter.setBrush(hand_colors[index].lighter(145) if hand_colors[index].lightness() < 140
+                                         else hand_colors[index].darker(140))
+                        painter.drawPath(self.analog_hand_detail(hand_style, hand_length, hand_width))
                 painter.restore()
             hub = max(1.5, radius * (.035 if classic else .05))
-            if hand_style == "bars" and not classic:
-                hub = max(hub, radius * max(width for _, width in dimensions[:len(hands)]) * .71)
+            if not classic:
+                bar_width = max((width for (_, width), style in zip(dimensions[:len(hands)], styles)
+                                 if style == "bars"), default=0)
+                hub = max(hub, radius * bar_width * .71)
             painter.setPen(Qt.PenStyle.NoPen)
             hub_color = hand_colors[0]
             if classic:
@@ -553,6 +561,15 @@ class Canvas(QWidget):
     @staticmethod
     def analog_hand_shape(style, length, width):
         path = QPainterPath()
+        if style == "beveled-blade":
+            return Canvas.hand_polygon(((-width * .5, length * .15), (-width * .5, 0),
+                                        (0, -length), (width * .5, 0),
+                                        (width * .5, length * .15), (0, length * .19)))
+        if style == "inlaid-sword":
+            return Canvas.hand_polygon(((-width * .19, 0), (-width * .47, -length * .15),
+                                        (-width * .48, -length * .76), (0, -length),
+                                        (width * .48, -length * .76), (width * .47, -length * .15),
+                                        (width * .19, 0)))
         stem = width * .18
         path.moveTo(-stem, 0)
         if style == "diamond":
@@ -573,6 +590,23 @@ class Canvas(QWidget):
         path.lineTo(stem, 0)
         path.closeSubpath()
         return path
+
+    @staticmethod
+    def hand_polygon(points):
+        path = QPainterPath()
+        path.moveTo(*points[0])
+        for point in points[1:]:
+            path.lineTo(*point)
+        path.closeSubpath()
+        return path
+
+    @staticmethod
+    def analog_hand_detail(style, length, width):
+        if style == "beveled-blade":
+            return Canvas.hand_polygon(((0, length * .19), (-width * .5, length * .15),
+                                        (-width * .5, 0), (0, -length)))
+        return Canvas.hand_polygon(((-width * .25, -length * .18), (-width * .25, -length * .76),
+                                    (width * .25, -length * .76), (width * .25, -length * .18)))
 
     def countdown(self, rect, tile):
         timer = self.display.content.timers.get(tile.id)
