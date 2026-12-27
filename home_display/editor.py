@@ -672,7 +672,16 @@ function renderClockSettings() {
   }
   select("style", "Style", [["digital","Digital"],["analog","Analog"]], "digital");
   if (analog) {
-    select("hand_style", "Hands", [["bars","Bars"],["spade","Spade"],["diamond","Diamond"]], "bars");
+    const handStyles = [["bars","Bars"],["spade","Spade"],["diamond","Diamond"],
+      ["beveled-blade","Beveled blade"],["inlaid-sword","Inlaid sword"]];
+    select("hand_style", "Shared hand style", handStyles, "bars");
+    for (const [key, label, fallback] of [
+      ["hour_hand_style","Hour hand","Use shared style"],
+      ["minute_hand_style","Minute hand","Use shared style"],
+      ["second_hand_style","Second hand","Default (bar)"]
+    ]) {
+      select(key, label, [["",fallback], ...handStyles], "", value => value || undefined);
+    }
     select("face", "Face", [["ticks","Ticks"],["numbers","Numbers"],["railway","Railway"],["minimal","Minimal"],["classic","Classic"],
       ["quarter-numbers","Quarter numbers"],["quarter-diamonds","Quarter diamonds"]], "ticks");
   } else {
