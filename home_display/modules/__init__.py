@@ -37,6 +37,7 @@ MODULES = {
     "weather": Module("weather"),
     "weather_forecast": Module("weather_forecast"),
     "label": Module("label"),
+    "slideshow": Module("slideshow"),
     "date": Module("date", packages=("tzdata",)),
     "clock": Module("clock", packages=("tzdata",)),
     "camera": Module("camera", ("gi",), (
