@@ -65,6 +65,7 @@ def main(argv=None):
     issue.add_argument("--scope", choices=["read", "control", "emergency", "entity_status", "display_unlock"], default="read")
     issue.add_argument("--days", type=int, choices=range(1, 366), default=30, metavar="1–365")
     actions.add_parser("revoke-token")
+    actions.add_parser("sync-api-keys", help="Read the managed API key list as JSON from stdin")
     modules = actions.add_parser("modules")
     modules.add_argument("operation", choices=["list", "status", "packages", "install", "enable", "disable"])
     modules.add_argument("name", nargs="?", choices=sorted(MODULES))
@@ -160,6 +161,14 @@ def execute(opts):
     if opts.command == "issue-token":
         token, _ = Store(opts.state_dir).issue(opts.label, opts.scope, opts.days * 86400)
         print(token)
+        return 0
+    if opts.command == "sync-api-keys":
+        try:
+            entries = json.load(sys.stdin)
+        except json.JSONDecodeError:
+            raise ValueError("Managed API keys must be valid JSON") from None
+        changed = Store(opts.state_dir).sync_api_keys(entries)
+        print("changed" if changed else "unchanged")
         return 0
     if opts.command == "revoke-token":
         Store(opts.state_dir).revoke(getpass("Token to revoke: "))
