@@ -80,6 +80,7 @@ border:1px solid var(--line);border-radius:1rem;padding:1rem}
 <option value="0.005">0.5%</option><option value="0.01">1%</option>
 <option value="0.025">2.5%</option><option value="0.05" selected>5%</option><option value="0.1">10%</option>
 </select></label>
+<label><input id="show-on-screen-controls" type="checkbox" checked> Show on-screen controls</label>
 <label>Lock after display disable (seconds) <input id="sleep-lock-seconds" type="number" min="0" max="86400" step="1" required></label>
 </div>
 <div class="toolbar"><button id="preview-layout" type="button">Preview layout</button></div>
@@ -1322,6 +1323,12 @@ get("#camera-delete").onclick = () => {
   cameraSource = "";
   draw(); syncYaml();
 };
+const showOnScreenControls = get("#show-on-screen-controls");
+showOnScreenControls.onchange = () => {
+  checkpoint();
+  documentData.show_on_screen_controls = showOnScreenControls.checked;
+  draw(); syncYaml();
+};
 const sleepLockSeconds = get("#sleep-lock-seconds");
 sleepLockSeconds.onchange = () => {
   if (!sleepLockSeconds.reportValidity()) return;
@@ -1532,6 +1539,7 @@ previewDialog.onclose = () => {
   previewUrl = "";
 };
 function draw() {
+  showOnScreenControls.checked = documentData.show_on_screen_controls ?? true;
   sleepLockSeconds.value = documentData.sleep_lock_seconds ?? 300;
   toolbar(); renderRotation(); renderBackground(); render(); renderGeometry(); renderClockSettings(); renderDeck();
   if (activeView === "cameras") renderCameras();

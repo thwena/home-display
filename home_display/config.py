@@ -329,6 +329,9 @@ def parse(document, *, allow_legacy_ids=False):
             backgrounds = validated_backgrounds(raw.get("backgrounds", {}), pages)
         except ValueError as error:
             raise LayoutValidationError(str(error)) from None
+        show_on_screen_controls = raw.get("show_on_screen_controls", True)
+        if type(show_on_screen_controls) is not bool:
+            raise LayoutValidationError("Show on-screen controls must be a checkbox setting")
         live_preview = raw.get("live_preview", False)
         if type(live_preview) is not bool:
             raise LayoutValidationError("Live output preview must be true or false")
@@ -356,6 +359,7 @@ def parse(document, *, allow_legacy_ids=False):
                               control_api="control_api" in enabled, sleep_lock_seconds=sleep_lock_seconds,
                               remote_unlock=remote_unlock, cec_device=cec_device,
                               backgrounds=backgrounds, live_preview=live_preview,
+                              show_on_screen_controls=show_on_screen_controls,
                               layout_rotation=tuple((step['layout'], step['seconds']) for step in rotation)),
                       sources, disabled, gap, delay, controls, output, camera_quality, keep_camera_streams_loaded)
     except LayoutValidationError:

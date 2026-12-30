@@ -630,6 +630,13 @@ check its XML and file permissions, then restart greetd over SSH. The physical
 monitor assignment, cursor visibility, USB Stream Deck, and appliance reboot
 should be checked on the target hardware.
 
+## On-screen controls
+
+In the layout editor, clear **Show on-screen controls** and save to hide the
+bottom button bar on every layout. This also hides the on-screen wake button.
+The change takes effect when the display reloads the saved layout. In YAML,
+set `show_on_screen_controls: false` at the top level. It defaults to `true`.
+
 ## Photo slideshow
 
 Create an unlocked layout in the editor and add a **Slideshow** widget. Select
