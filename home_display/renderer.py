@@ -746,9 +746,11 @@ class Window(QWidget):
             actions += [("Auto", self.display.resume), ("Pin Layout", self.pin), ("More", self.toggle_more)]
         self.actions = actions
         physical_deck = self.display.deck_model is not None and "streamdeck" in self.display.enabled
-        show_controls = self.demo or (
-            not physical_deck and (self.display.sleeping or (
-                not self.display.locked and (self.display.privacy or bool(self.control_pages))
+        show_controls = self.display.show_on_screen_controls and (
+            self.demo or (not physical_deck and (
+                self.display.sleeping or (
+                    not self.display.locked and (self.display.privacy or bool(self.control_pages))
+                )
             ))
         )
         self.controls_widget.setVisible(show_controls)

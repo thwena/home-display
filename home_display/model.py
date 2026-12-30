@@ -69,6 +69,7 @@ class Display:
     remote_unlock: bool = False
     backgrounds: dict = field(default_factory=dict)
     live_preview: bool = False
+    show_on_screen_controls: bool = True
     layout_rotation: tuple[tuple[str, int], ...] = ()
     on_remote_unlock: Callable[[], None] | None = field(default=None, init=False, repr=False)
     sleep_lock_seconds: int = DEFAULT_SLEEP_LOCK_SECONDS
