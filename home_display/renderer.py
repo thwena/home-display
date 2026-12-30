@@ -37,6 +37,7 @@ class Canvas(QWidget):
         self.photo_directory = None
         self.draft_preview = not animate
         self.photos = {}
+        self.slideshow_started = {}
         self.metrics = Metrics()
         self.painter = None
         self.now = monotonic()
@@ -139,7 +140,10 @@ class Canvas(QWidget):
             return
         settings = self.display.backgrounds.get(self.display.page(), {})
         painter.fillRect(rect, QColor(settings.get("color", BACKGROUND)))
-        image = settings.get("image")
+        self.paint_photo(painter, rect, settings.get("image"), settings.get("fit", "fill"),
+                         dim=settings.get("dim", 0))
+
+    def paint_photo(self, painter, rect, image, fit, *, dim=0):
         if not image or self.photo_directory is None:
             return
         photo = self.photos.get(image)
@@ -150,13 +154,21 @@ class Canvas(QWidget):
             if len(self.photos) >= 6:
                 self.photos.pop(next(iter(self.photos)))
             self.photos[image] = photo
-        scale = max if settings.get("fit", "fill") == "fill" else min
+        scale = max if fit in ("fill", "cover") else min
         ratio = scale(rect.width() / photo.width(), rect.height() / photo.height())
         target = QRectF(0, 0, photo.width() * ratio, photo.height() * ratio)
         target.moveCenter(rect.center())
         painter.drawImage(target, photo)
-        if settings.get("dim"):
-            painter.fillRect(rect, QColor(0, 0, 0, round(255 * settings["dim"] / 100)))
+        if dim:
+            painter.fillRect(rect, QColor(0, 0, 0, round(255 * dim / 100)))
+
+    def slideshow(self, rect, tile):
+        self.painter.fillRect(rect, QColor("#000000"))
+        images = tile.settings.get("images", ())
+        if images:
+            started = self.slideshow_started.setdefault(tile.id, self.now)
+            index = int((self.now - started) / tile.settings.get("interval", 10)) % len(images)
+            self.paint_photo(self.painter, rect, images[index], tile.fit)
 
     def snapshot(self, size):
         width, height = (max(1, value) for value in size)
@@ -177,7 +189,12 @@ class Canvas(QWidget):
         try:
             self.paint_background(painter, QRectF(0, 0, layout_width, layout_height))
             diagnostics = self.display.status()["diagnostics"] and self.registry.allows("diagnostics", False)
-            for tile in self.display.visible(self.registry):
+            visible = self.display.visible(self.registry)
+            if self.slideshow_started:
+                visible_slideshows = {tile.id for tile in visible if tile.kind == "slideshow"}
+                for widget_id in self.slideshow_started.keys() - visible_slideshows:
+                    del self.slideshow_started[widget_id]
+            for tile in visible:
                 if diagnostics and tile.global_overlay:
                     self.diagnostics(QRectF(16, 16, min(770, layout_width - 32), 115))
                     diagnostics = False

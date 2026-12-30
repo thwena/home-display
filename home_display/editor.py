@@ -184,7 +184,7 @@ function restore(from,to) {
   documentData = state.layout;
   finish(state.page,state.index);
 }
-const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", weather:"Current weather", weather_forecast:"Weather forecast", web_page:"Web page", diagnostics:"Diagnostics"};
+const kinds = {clock:"Clock", date:"Date", countdown:"Countdown", label:"Plain text", text:"Announcement", camera:"Camera", entity_status:"HA entity status", weather:"Current weather", weather_forecast:"Weather forecast", web_page:"Web page", slideshow:"Slideshow", diagnostics:"Diagnostics"};
 const dialActions = dials => Object.values(dials || {}).flatMap(dial =>
   ["left","right","press"].map(event => dial[event]).filter(Boolean)
     .flatMap(step => [step, ...(step.then || [])]));
@@ -198,7 +198,7 @@ function available(kind) {
   if (kind === "countdown-overlay") return pages.value !== documentData.lock_page && available("countdown");
   if (kind === "overlay" || kind === "lock-overlay") return pages.value !== documentData.lock_page && available("text");
   if (documentData.disabled_modules?.includes(moduleName(kind))) return false;
-  if (pages.value === documentData.lock_page && ["camera","diagnostics","entity_status"].includes(kind)) return false;
+  if (pages.value === documentData.lock_page && ["camera","diagnostics","entity_status","slideshow"].includes(kind)) return false;
   return kind !== "camera" || Object.keys(documentData.sources || {}).length > 0;
 }
 function finish(page,index) {
@@ -321,7 +321,8 @@ function addWidget(original) {
     tile.rect = [.05,.05,.9,.2];
   } else if (!original && kind === "text") tile.settings.text = "Announcement";
   if (!original && kind === "label") tile.settings.text = "Plain text";
-  const rect = tile.settings?.all_pages ? [...tile.rect] : freeRect(tile.rect?.[2] ?? .5,tile.rect?.[3] ?? .5);
+  const defaultSize = kind === "slideshow" && !current().length ? 1 : .5;
+  const rect = tile.settings?.all_pages ? [...tile.rect] : freeRect(tile.rect?.[2] ?? defaultSize,tile.rect?.[3] ?? defaultSize);
   if (!rect && !confirm("No free space. Reflow this page into an even grid?")) return;
   checkpoint();
   if (documentData.modules && !documentData.modules.includes(moduleName(kind))) documentData.modules.push(moduleName(kind));
@@ -520,6 +521,18 @@ function renderClockSettings() {
     checkpoint(); tile.layer = layer.valueAsNumber; draw(); syncYaml();
   };
   const label = document.createElement("label"); label.append("Layer",layer); fields.append(label);
+  if (tile.kind === "slideshow") {
+    const interval = document.createElement("input");
+    interval.type = "number";
+    interval.min = "2";
+    interval.max = "3600";
+    interval.required = true;
+    interval.value = settings.interval ?? 10;
+    field("interval", "Seconds per photo", interval, control => control.valueAsNumber);
+    property("fit", "Fit", ["contain", "cover"], "contain");
+    renderSlideshowPhotos(fields, tile);
+    return;
+  }
   if (tile.kind === "web_page") {
     const input = document.createElement("input");
     input.type = "url";
@@ -1414,6 +1427,77 @@ async function imageRequest(path, body, type) {
       typeof result.detail === "string" ? result.detail : "Request failed ("+response.status+")");
   }
   return response;
+}
+function renderSlideshowPhotos(fields, tile) {
+  const photos = tile.settings?.images ?? [];
+  const gallery = document.createElement("ol");
+  function savePhotos(images) {
+    checkpoint();
+    (tile.settings ??= {}).images = images;
+    renderClockSettings();
+    syncYaml();
+  }
+  function button(title, disabled, click) {
+    const control = document.createElement("button");
+    control.type = "button";
+    control.textContent = title;
+    control.disabled = disabled;
+    control.onclick = click;
+    return control;
+  }
+  photos.forEach((photo, index) => {
+    const row = document.createElement("li");
+    const thumbnail = document.createElement("img");
+    thumbnail.src = "/v1/editor/photo/" + encodeURIComponent(photo);
+    thumbnail.alt = "Photo " + (index + 1);
+    thumbnail.loading = "lazy";
+    thumbnail.width = 96;
+    thumbnail.height = 54;
+    thumbnail.style.objectFit = "contain";
+    row.append(thumbnail);
+    const move = offset => {
+      const reordered = [...photos];
+      [reordered[index], reordered[index + offset]] = [reordered[index + offset], reordered[index]];
+      savePhotos(reordered);
+    };
+    row.append(
+      button("Move up", index === 0, () => move(-1)),
+      button("Move down", index === photos.length - 1, () => move(1)),
+      button("Remove", false, () => savePhotos(photos.filter((_, position) => position !== index)))
+    );
+    gallery.append(row);
+  });
+  const upload = document.createElement("input");
+  upload.type = "file";
+  upload.accept = backgroundPhoto.accept;
+  upload.multiple = true;
+  upload.disabled = photos.length >= 100;
+  const label = document.createElement("label");
+  label.append("Add photos", upload);
+  fields.append(label, gallery);
+  upload.onchange = async () => {
+    const files = [...upload.files];
+    if (photos.length + files.length > 100) {
+      upload.value = "";
+      return report(Error("A slideshow supports up to 100 photos."));
+    }
+    upload.disabled = true;
+    const images = [...photos];
+    try {
+      for (const file of files) {
+        const response = await imageRequest("photo", file, "application/octet-stream");
+        const {image} = await response.json();
+        if (!images.includes(image)) images.push(image);
+      }
+    } catch (error) {
+      report(error);
+    } finally {
+      if (allTiles().includes(tile) && (tile.settings?.images ?? photos) === photos &&
+          images.length > photos.length) savePhotos(images);
+      upload.value = "";
+      upload.disabled = false;
+    }
+  };
 }
 backgroundPhoto.onchange = async () => {
   const photo = backgroundPhoto.files[0];

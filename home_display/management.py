@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from .capabilities import DISPLAY_ACTIONS, apply_content, apply_display_action, apply_tv_action, capabilities
 from .web_theme import WEB_THEME
-from .backgrounds import PHOTO_BYTES, store_photo
+from .backgrounds import PHOTO_BYTES, PHOTO_ID, store_photo
 from .modules.tv_cec import CecError, TV_ACTIONS
 from .config import atomic_write
 from .modules import status as module_status
@@ -494,6 +494,23 @@ def create_app(display, video, bridge, store, secure=True, config_path=None, oid
             return bridge.snapshot()
 
         return Response(await bridge.call(capture), media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store"})
+
+    @app.get("/v1/editor/photo/{image}")
+    async def read_photo(image: str, request: Request):
+        await editor_access(request)
+        if not PHOTO_ID.fullmatch(image):
+            raise HTTPException(404, "Photo not found")
+
+        def read():
+            if display.locked or display.sleeping:
+                raise HTTPException(423, "Display locked")
+            try:
+                return (config_path.parent / "backgrounds" / (image + ".jpg")).read_bytes()
+            except FileNotFoundError:
+                raise HTTPException(404, "Photo not found") from None
+
+        return Response(await bridge.call(read), media_type="image/jpeg",
                         headers={"Cache-Control": "no-store"})
 
     @app.post("/v1/editor/photo")

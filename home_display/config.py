@@ -12,6 +12,7 @@ from .model import DEFAULT_SLEEP_LOCK_SECONDS, Display, Tile
 from .modules import DECK_MODELS, LEGACY_WEB_MODULES, MODULES, TV_ACTIONS
 from .modules.clock import validate as validate_appearance
 from .modules.content import duration
+from .modules.slideshow import validate as validate_slideshow
 from .outputs import Output
 from .widgets import ENTITY_ICONS, builtins
 
@@ -103,6 +104,11 @@ def parse(document, *, allow_legacy_ids=False):
                         raise LayoutValidationError("Keep web page loaded must be a checkbox setting")
                     if type(tile.settings.get("keep_cameras_loaded", False)) is not bool:
                         raise LayoutValidationError("Keep cameras loaded must be a checkbox setting")
+                if tile.kind == "slideshow":
+                    try:
+                        validate_slideshow(tile.settings)
+                    except ValueError as exc:
+                        raise LayoutValidationError(str(exc)) from exc
                 if "show_by_default" in tile.settings and (
                     tile.kind != "camera" or type(tile.settings["show_by_default"]) is not bool
                 ):

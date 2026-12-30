@@ -629,3 +629,17 @@ monitor exists in the active Wayland session. If you use a custom profile,
 check its XML and file permissions, then restart greetd over SSH. The physical
 monitor assignment, cursor visibility, USB Stream Deck, and appliance reboot
 should be checked on the target hardware.
+
+## Photo slideshow
+
+Create an unlocked layout in the editor and add a **Slideshow** widget. Select
+**Add photos** to upload JPEG, PNG, or WebP images. Use the thumbnails and move
+buttons to order the photos, then choose **Seconds per photo** and a fit mode.
+**Contain** shows the whole photo and **Cover** fills the widget. The slideshow
+loops when its layout is visible and hides when the display locks or sleeps.
+The widget uses the same private photo store and upload limits as backgrounds.
+
+For the living-room music setup, name the layout **Music** and set
+`music_layout: Music` in the existing Home Assistant playback automation.
+The automation can then select the slideshow layout when
+`media_player.living_room` starts playing.

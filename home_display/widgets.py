@@ -110,6 +110,7 @@ def builtins(disabled=()):
     registry.register("camera", Widget(
         render_camera, uses_video=True
     ))
+    registry.register("slideshow", Widget(lambda canvas, rect, tile: canvas.slideshow(rect, tile)))
     registry.register("diagnostics", Widget(
         lambda canvas, rect, tile: canvas.diagnostics(rect)
     ))
